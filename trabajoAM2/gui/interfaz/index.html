@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>007 Orbital Intelligence · GMAT-GBS</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="css/estilo.css">
+<link rel="stylesheet" href="css/demo.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/" } }
+</script>
+</head>
+<body>
+<!-- Interfaz de la demo: cuatro vistas, una por conclusión. La interfaz completa
+     anterior (misiones, editor, diseñador, simulaciones) sigue en completa.html. -->
+<div id="app" class="app">
+
+  <nav class="menu">
+    <div class="logo" title="007 Orbital Intelligence">
+      <svg class="logo-anillo" viewBox="0 0 40 40" aria-hidden="true">
+        <circle cx="20" cy="20" r="17" />
+        <ellipse cx="20" cy="20" rx="17" ry="6.5" transform="rotate(-28 20 20)" />
+        <circle class="logo-sat" cx="34.6" cy="13" r="2.2" />
+      </svg>
+      <div class="logo-texto"><span class="logo-007">007</span><span class="logo-sub">ORBITAL<br>INTELLIGENCE</span></div>
+    </div>
+    <ul class="menu-lista" id="menu-lista">
+      <li><button data-vista="molniya"><span class="ico">1</span><span class="txt">El GBS en la Molniya</span></button></li>
+      <li><button data-vista="gmat"><span class="ico">2</span><span class="txt">Frente a GMAT</span></button></li>
+      <li><button data-vista="procesos"><span class="ico">3</span><span class="txt">En paralelo</span></button></li>
+      <li><button data-vista="madrid"><span class="ico">4</span><span class="txt">Madrid</span></button></li>
+      <li><button data-vista="misiones"><span class="ico">5</span><span class="txt">Misiones</span></button></li>
+      <li id="m-pedida" class="oculto"><button data-vista="pedida"><span class="ico">✦</span><span class="txt">Misión pedida</span></button></li>
+    </ul>
+  </nav>
+
+  <main class="centro">
+    <div id="lienzo" class="lienzo"></div>
+
+    <form id="pedir" class="pedir" autocomplete="off">
+      <input id="pedir-texto" placeholder="Pide una misión a GMAT…  (p. ej. una Molniya a 62° con J2 durante 3 días)">
+      <button class="boton" id="pedir-boton">Enviar</button>
+    </form>
+    <div id="pedir-estado" class="pedir-estado oculto"></div>
+
+    <div class="pestanas" id="pestanas">
+      <button class="pestana activa" data-camara="orbita">ORBIT 3D</button>
+      <button class="pestana" data-camara="satelite">SAT VIEW</button>
+    </div>
+    <div class="marco" id="selector-marco">
+      <button class="activo" data-marco="eci" title="Ejes inerciales: la Tierra gira">ECI</button>
+      <button data-marco="ecef" title="Ejes fijos a la Tierra: se ve dónde cuelga el apogeo">ECEF</button>
+    </div>
+    <div class="leyenda" id="leyenda"></div>
+    <div class="hud-sat oculto" id="hud-sat"></div>
+    <div class="aviso-central" id="aviso"></div>
+
+    <!-- Láminas sin 3D (vistas 2 y 3) -->
+    <section id="lamina" class="lamina oculto"></section>
+
+    <footer class="barra" id="barra">
+      <button id="b-play" class="b-ico" title="Reproducir">▶</button>
+      <button id="b-reset" class="b-ico" title="Reiniciar">⟲</button>
+      <input id="b-tiempo" type="range" min="0" max="1000" value="0" step="1">
+      <div class="b-reloj"><span id="b-elapsed">T+ 0 d 00:00:00</span><span id="b-utc" class="tenue"></span></div>
+      <select id="b-velocidad" title="Velocidad">
+        <option value="1200">×1200</option>
+        <option value="3600" selected>×3600</option>
+        <option value="14400">×14400</option>
+      </select>
+    </footer>
+  </main>
+
+  <aside id="panel" class="panel"></aside>
+</div>
+<script type="module" src="js/demo/app.js"></script>
+</body>
+</html>

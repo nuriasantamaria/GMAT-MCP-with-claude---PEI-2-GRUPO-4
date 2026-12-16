@@ -1,0 +1,7 @@
+CONTADOR_INTEGRADOR tipo=GBS tramo=1 evals=1892 intentos=37 aceptados=34 rechazados=3 t_integrador_s=0.001633 t_campo_s=0.001489 evals_trabajo_paralelo=2792 evals_camino_critico=609
+CONTADOR_INTEGRADOR tipo=GBS tramo=2 evals=1808 intentos=34 aceptados=31 rechazados=3 t_integrador_s=0.001465 t_campo_s=0.001319 evals_trabajo_paralelo=2601 evals_camino_critico=564
+Mission run completed.
+===> Total Run Time: 0.103 seconds
+CONTADOR_INTEGRADOR tipo=GBS tramo=1 evals=6285 intentos=111 aceptados=96 rechazados=15 t_integrador_s=0.006397 t_campo_s=0.005777 evals_trabajo_paralelo=8831 evals_camino_critico=1881
+CONTADOR_INTEGRADOR tipo=GBS tramo=1 evals=6189 intentos=109 aceptados=95 rechazados=14 t_integrador_s=0.005596 t_campo_s=0.005011 evals_trabajo_paralelo=8671 evals_camino_critico=1847
+CONTADOR_INTEGRADOR tipo=GBS tramo=3 evals=1808 intentos=34 aceptados=31 rechazados=3 t_integrador_s=0.002058 t_campo_s=0.001887 evals_trabajo_paralelo=2601 evals_camino_critico=564

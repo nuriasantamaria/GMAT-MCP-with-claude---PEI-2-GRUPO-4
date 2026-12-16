@@ -1,0 +1,9 @@
+Create ForceModel FM;
+FM.CentralBody = Earth;
+FM.PrimaryBodies = {Earth};
+FM.GravityField.Earth.Degree = 2;
+FM.GravityField.Earth.Order = 0;
+FM.GravityField.Earth.PotentialFile = 'JGM3.cof';
+FM.Drag = None;
+FM.SRP = Off;
+FM.ErrorControl = $error_control;

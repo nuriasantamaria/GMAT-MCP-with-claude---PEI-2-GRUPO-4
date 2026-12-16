@@ -1,0 +1,131 @@
+%  El GBS dentro de GMAT, en su propia interfaz grafica.
+%  La Molniya de Madrid, 2 dias con el modelo completo, con tres integradores:
+%    SatGBS    nuestro GBS (Prop.Type = GBS, de libGBS.dll)          amarillo
+%    SatPD     PrinceDormand78 de GMAT                                verde
+%    SatEuler  Euler explicito de paso fijo (30 s), tambien del plugin rojo
+%  GBS y PrinceDormand78 deben dar la misma orbita (el verde tapa al amarillo);
+%  Euler se va. Al final GMAT escribe en su ventana de mensajes la distancia entre
+%  ellos y los contadores de cada integrador (lineas CONTADOR_INTEGRADOR).
+%
+%  MaxStep = 300 s solo para que la curva se dibuje suave (GMAT une los puntos
+%  donde para el integrador). Los pasos y el coste se comparan en E8, no aqui.
+%
+%  python gui\abrir_gui.py gui\gbs_en_gmat.script
+
+Create Spacecraft SatGBS;
+SatGBS.DateFormat = UTCGregorian;
+SatGBS.Epoch = '01 Jan 2000 12:00:00.000';
+SatGBS.CoordinateSystem = EarthMJ2000Eq;
+SatGBS.DisplayStateType = Keplerian;
+SatGBS.SMA = 26420.568;
+SatGBS.ECC = 0.74;
+SatGBS.INC = 63.4349;
+SatGBS.RAAN = 270.0;
+SatGBS.AOP = 270.0;
+SatGBS.TA = 0.0;
+SatGBS.OrbitColor = Yellow;
+
+Create Spacecraft SatPD;
+SatPD.DateFormat = UTCGregorian;
+SatPD.Epoch = '01 Jan 2000 12:00:00.000';
+SatPD.CoordinateSystem = EarthMJ2000Eq;
+SatPD.DisplayStateType = Keplerian;
+SatPD.SMA = 26420.568;
+SatPD.ECC = 0.74;
+SatPD.INC = 63.4349;
+SatPD.RAAN = 270.0;
+SatPD.AOP = 270.0;
+SatPD.TA = 0.0;
+SatPD.OrbitColor = Green;
+
+Create Spacecraft SatEuler;
+SatEuler.DateFormat = UTCGregorian;
+SatEuler.Epoch = '01 Jan 2000 12:00:00.000';
+SatEuler.CoordinateSystem = EarthMJ2000Eq;
+SatEuler.DisplayStateType = Keplerian;
+SatEuler.SMA = 26420.568;
+SatEuler.ECC = 0.74;
+SatEuler.INC = 63.4349;
+SatEuler.RAAN = 270.0;
+SatEuler.AOP = 270.0;
+SatEuler.TA = 0.0;
+SatEuler.OrbitColor = Red;
+
+Create GroundStation Madrid;
+Madrid.CentralBody = Earth;
+Madrid.StateType = Spherical;
+Madrid.HorizonReference = Ellipsoid;
+Madrid.Location1 = 40.4168;      % latitud (grados N)
+Madrid.Location2 = 356.2962;     % longitud (grados E) = -3.7038
+Madrid.Location3 = 0.667;        % altitud (km)
+
+%  Modelo completo: JGM3 20x20 + Sol + Luna (el mismo de la aplicacion y de E8)
+Create ForceModel FM;
+FM.CentralBody = Earth;
+FM.PrimaryBodies = {Earth};
+FM.GravityField.Earth.Degree = 20;
+FM.GravityField.Earth.Order = 20;
+FM.GravityField.Earth.PotentialFile = 'JGM3.cof';
+FM.PointMasses = {Sun, Luna};
+FM.Drag = None;
+FM.SRP = Off;
+FM.ErrorControl = RSSStep;
+
+Create Propagator PropGBS;
+PropGBS.FM = FM;
+PropGBS.Type = GBS;
+PropGBS.InitialStepSize = 60;
+PropGBS.Accuracy = 1e-11;
+PropGBS.MinStep = 0.001;
+PropGBS.MaxStep = 300;
+PropGBS.MaxStepAttempts = 50;
+PropGBS.StopIfAccuracyIsViolated = false;
+
+Create Propagator PropPD;
+PropPD.FM = FM;
+PropPD.Type = PrinceDormand78;
+PropPD.InitialStepSize = 60;
+PropPD.Accuracy = 1e-11;
+PropPD.MinStep = 0.001;
+PropPD.MaxStep = 300;
+PropPD.MaxStepAttempts = 50;
+PropPD.StopIfAccuracyIsViolated = false;
+
+Create Propagator PropEuler;
+PropEuler.FM = FM;
+PropEuler.Type = Euler;
+PropEuler.InitialStepSize = 30;   % paso fijo
+PropEuler.Accuracy = 1e-11;       % Euler no controla el error: GMAT avisa y lo ignora
+PropEuler.MinStep = 0.001;
+PropEuler.MaxStep = 300;
+PropEuler.MaxStepAttempts = 50;
+PropEuler.StopIfAccuracyIsViolated = false;
+
+Create Variable dist_GBS_PD78_km dist_GBS_Euler_km;
+
+Create OrbitView Vista3D;
+Vista3D.Add = {SatGBS, SatPD, SatEuler, Earth};
+Vista3D.CoordinateSystem = EarthMJ2000Eq;
+Vista3D.ViewPointReference = Earth;
+Vista3D.ViewPointVector = [80000 -80000 50000];
+Vista3D.ViewDirection = Earth;
+Vista3D.ViewScaleFactor = 1;
+Vista3D.Axes = On;
+Vista3D.Grid = Off;
+Vista3D.EnableConstellations = Off;
+
+Create GroundTrackPlot Traza;
+Traza.Add = {SatGBS, Madrid};
+Traza.CentralBody = Earth;
+
+BeginMissionSequence;
+Propagate PropGBS(SatGBS) {SatGBS.ElapsedDays = 2};
+Propagate PropPD(SatPD) {SatPD.ElapsedDays = 2};
+Propagate PropEuler(SatEuler) {SatEuler.ElapsedDays = 2};
+
+%  Comprobacion, en la ventana de mensajes de GMAT: escribe dos numeros, primero la
+%  distancia GBS-PD78 y despues GBS-Euler, en km (16 dic: 1,0e-4 km y 132 974 km)
+dist_GBS_PD78_km = sqrt((SatGBS.X - SatPD.X)^2 + (SatGBS.Y - SatPD.Y)^2 + (SatGBS.Z - SatPD.Z)^2);
+dist_GBS_Euler_km = sqrt((SatGBS.X - SatEuler.X)^2 + (SatGBS.Y - SatEuler.Y)^2 + (SatGBS.Z - SatEuler.Z)^2);
+Write dist_GBS_PD78_km {Style = Concise, LogFile = false, MessageWindow = true};
+Write dist_GBS_Euler_km {Style = Concise, LogFile = false, MessageWindow = true};

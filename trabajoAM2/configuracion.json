@@ -1,0 +1,8 @@
+{
+  "gmat_bin": "C:/Users/PC/Downloads/gmat-win-R2026a(1)/bin",
+  "gmat_version": "R2026a",
+  "gmat_build_date": "Mar 26 2026",
+  "dll": "plugin/bin/libGBS.dll",
+  "resultados": "resultados",
+  "timeout_s": 1800
+}

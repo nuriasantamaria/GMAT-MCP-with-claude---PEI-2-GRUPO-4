@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>007 Orbital Intelligence · GMAT-GBS</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="css/estilo.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/" } }
+</script>
+</head>
+<body>
+<div id="app" class="app">
+
+  <!-- A. Menú lateral -->
+  <nav id="menu" class="menu">
+    <div class="logo" title="007 Orbital Intelligence">
+      <svg class="logo-anillo" viewBox="0 0 40 40" aria-hidden="true">
+        <circle cx="20" cy="20" r="17" />
+        <ellipse cx="20" cy="20" rx="17" ry="6.5" transform="rotate(-28 20 20)" />
+        <circle class="logo-sat" cx="34.6" cy="13" r="2.2" />
+      </svg>
+      <div class="logo-texto"><span class="logo-007">007</span><span class="logo-sub">ORBITAL<br>INTELLIGENCE</span></div>
+    </div>
+    <ul class="menu-lista">
+      <li><button data-cajon="presentacion"><span class="ico">▶</span><span class="txt">Presentación</span></button></li>
+      <li><button id="b-integradores"><span class="ico">≋</span><span class="txt">Integradores</span></button></li>
+      <li><button data-cajon="misiones"><span class="ico">◎</span><span class="txt">Misiones</span></button></li>
+      <li><button data-cajon="resultados"><span class="ico">∿</span><span class="txt">Resultados</span></button></li>
+      <li><button data-cajon="disenador"><span class="ico">⟁</span><span class="txt">Diseñador orbital</span></button></li>
+      <li><button data-cajon="simulaciones"><span class="ico">▤</span><span class="txt">Simulaciones</span></button></li>
+    </ul>
+    <button id="contraer" class="contraer" title="Contraer menú">‹</button>
+  </nav>
+
+  <!-- B. Zona central -->
+  <main class="centro">
+    <div id="lienzo" class="lienzo"></div>
+
+    <div class="pestanas">
+      <button class="pestana activa" data-vista="orbita">ORBIT 3D</button>
+      <button class="pestana" data-vista="satelite">SAT VIEW</button>
+    </div>
+    <div class="marco" id="selector-marco">
+      <button class="activo" data-marco="eci" title="Ejes inerciales EarthMJ2000Eq: la Tierra gira">ECI · MJ2000</button>
+      <button data-marco="ecef" title="Ejes fijos a la Tierra (EarthFixed)">ECEF</button>
+    </div>
+    <div class="leyenda" id="leyenda"></div>   <!-- la escribe app.leyenda() -->
+    <div class="hud-sat oculto" id="hud-sat"></div>
+    <div class="aviso-central" id="aviso-central"></div>
+
+    <section id="cajon" class="cajon oculto">
+      <header><h2 id="cajon-titulo"></h2><button id="cajon-cerrar" title="Cerrar">×</button></header>
+      <div id="cajon-cuerpo" class="cajon-cuerpo"></div>
+    </section>
+
+    <!-- Resultados de los integradores (estudios de resultados/) -->
+    <section id="estudios" class="estudios oculto">
+      <header><h2>RESULTADOS DE LOS INTEGRADORES</h2><button id="est-cerrar" title="Cerrar">×</button></header>
+      <div class="est-marco"><nav id="est-lista" class="est-lista"></nav><div id="est-cuerpo" class="est-cuerpo"></div></div>
+      <div id="est-zoom" class="est-zoom oculto" title="Cerrar"></div>
+    </section>
+
+    <!-- D. Barra de simulación -->
+    <footer class="barra">
+      <button id="b-play" class="b-ico" title="Reproducir">▶</button>
+      <button id="b-reset" class="b-ico" title="Reiniciar visualización">⟲</button>
+      <input id="b-tiempo" type="range" min="0" max="1000" value="0" step="1">
+      <div class="b-reloj"><span id="b-elapsed">T+ 0 d 00:00:00</span><span id="b-utc" class="tenue"></span></div>
+      <select id="b-velocidad" title="Velocidad de reproducción">
+        <option value="300">×300</option>
+        <option value="1200" selected>×1200</option>
+        <option value="3600">×3600</option>
+        <option value="14400">×14400</option>
+      </select>
+    </footer>
+  </main>
+
+  <!-- C. Panel derecho -->
+  <aside id="panel" class="panel"></aside>
+</div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

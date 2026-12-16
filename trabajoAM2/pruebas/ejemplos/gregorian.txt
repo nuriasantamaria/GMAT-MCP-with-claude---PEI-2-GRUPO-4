@@ -1,0 +1,6 @@
+t0                        E                         Sat.UTCGregorian          Sat.Earth.MA              
+21545                     1.73057434262664          01 Jan 2000 12:00:00.000   0                         
+t0                        E                         Sat.UTCGregorian          Sat.Earth.MA              
+21545                     1.73057434262664          03 Jan 2000 12:00:00.000   0.8302016670568119        
+t0                        E                         Sat.UTCGregorian          Sat.Earth.MA              
+21545                     1.73057434262664          01 Jan 2000 12:00:00.000   1.91872681482241e-07      

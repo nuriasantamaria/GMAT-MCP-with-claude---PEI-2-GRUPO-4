@@ -1,0 +1,40 @@
+%  Referencia de la fase 0: prueba_gbs.script con Precision 16 (no tocar).
+%  Orbita circular LEO, solo gravedad puntual de la Tierra, 1 dia.
+
+Create Spacecraft Sat;
+Sat.DateFormat = UTCGregorian;
+Sat.Epoch = '01 Jan 2000 12:00:00.000';
+Sat.CoordinateSystem = EarthMJ2000Eq;
+Sat.DisplayStateType = Keplerian;
+Sat.SMA = 7000;
+Sat.ECC = 0;
+Sat.INC = 0;
+Sat.RAAN = 0;
+Sat.AOP = 0;
+Sat.TA = 0;
+
+Create ForceModel FM;
+FM.CentralBody = Earth;
+FM.PointMasses = {Earth};
+FM.Drag = None;
+FM.SRP = Off;
+FM.ErrorControl = RSSStep;
+
+Create Propagator Prop;
+Prop.FM = FM;
+Prop.Type = GBS;
+Prop.InitialStepSize = 60;
+Prop.Accuracy = 1e-11;
+Prop.MinStep = 0.001;
+Prop.MaxStep = 2700;
+Prop.MaxStepAttempts = 50;
+Prop.StopIfAccuracyIsViolated = true;
+
+Create ReportFile Informe;
+Informe.Filename = 'prueba_gbs_ref.txt';
+Informe.Add = {Sat.ElapsedSecs, Sat.EarthMJ2000Eq.X, Sat.EarthMJ2000Eq.Y, Sat.EarthMJ2000Eq.Z, Sat.Earth.SMA, Sat.Earth.ECC};
+Informe.WriteHeaders = true;
+Informe.Precision = 16;
+
+BeginMissionSequence;
+Propagate Prop(Sat) {Sat.ElapsedDays = 1};

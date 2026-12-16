@@ -1,0 +1,50 @@
+%  Visualizacion: orbita GEO (a = 42164 km, e = 0, i = 0) con nuestro GBS, 1 dia.
+%  Se abre en la GUI de GMAT con:  python gui\abrir_gui.py gui\ver_geo_gbs.script
+
+Create Spacecraft Sat;
+Sat.DateFormat = UTCGregorian;
+Sat.Epoch = '01 Jan 2000 12:00:00.000';
+Sat.CoordinateSystem = EarthMJ2000Eq;
+Sat.DisplayStateType = Keplerian;
+Sat.SMA = 42164;
+Sat.ECC = 0;
+Sat.INC = 0;
+Sat.RAAN = 0;
+Sat.AOP = 0;
+Sat.TA = 0;
+
+Create ForceModel FM;
+FM.CentralBody = Earth;
+FM.PointMasses = {Earth};
+FM.Drag = None;
+FM.SRP = Off;
+FM.ErrorControl = RSSStep;
+
+Create Propagator Prop;
+Prop.FM = FM;
+Prop.Type = GBS;
+Prop.InitialStepSize = 60;
+Prop.Accuracy = 1e-11;
+Prop.MinStep = 0.001;
+Prop.MaxStep = 2700;
+Prop.MaxStepAttempts = 50;
+Prop.StopIfAccuracyIsViolated = true;
+
+Create OrbitView Vista3D;
+Vista3D.Add = {Sat, Earth};
+Vista3D.CoordinateSystem = EarthMJ2000Eq;
+Vista3D.ViewPointReference = Earth;
+Vista3D.ViewPointVector = [0 0 150000];
+Vista3D.ViewDirection = Earth;
+Vista3D.ViewScaleFactor = 1;
+Vista3D.Axes = On;
+Vista3D.Grid = Off;
+Vista3D.EnableConstellations = Off;
+Vista3D.XYPlane = On;
+
+Create GroundTrackPlot Traza;
+Traza.Add = {Sat};
+Traza.CentralBody = Earth;
+
+BeginMissionSequence;
+Propagate Prop(Sat) {Sat.ElapsedDays = 1};

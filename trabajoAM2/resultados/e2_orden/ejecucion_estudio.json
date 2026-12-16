@@ -1,0 +1,8 @@
+{
+  "estudio": "e2_orden",
+  "casos": 120,
+  "lanzados": 48,
+  "paralelo": 4,
+  "segundos_total": 9.83778833299948,
+  "segundos_suma_casos": 101.93163346099391
+}

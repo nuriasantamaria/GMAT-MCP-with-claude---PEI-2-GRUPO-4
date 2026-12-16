@@ -1,0 +1,820 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[spanish,es-noshorthands,es-tabla]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+
+\graphicspath{{figuras/}}
+
+\newtheorem{teorema}{Teorema}
+\theoremstyle{definition}
+\newtheorem{definicion}{Definición}
+\theoremstyle{remark}
+\newtheorem*{nota}{Nota}
+
+\newcommand{\vect}[1]{\mathbf{#1}}
+\newcommand{\U}{\vect{U}}
+\newcommand{\F}{\vect{F}}
+\newcommand{\norm}[1]{\left\lVert #1 \right\rVert}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\setlength{\parskip}{0.4em}
+\setlist{itemsep=0.2em}
+
+\title{Fundamento teórico del trabajo\\[0.3em]
+\large Integrador Gragg--Bulirsch--Stoer (GBS) dentro de GMAT}
+\author{PEI2 · Ampliación de Matemáticas I (MUSE, UPM) · Grupo 4}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Este documento reúne la teoría necesaria para entender el trabajo: qué problema se
+resuelve (la propagación de órbitas), cómo se mide la calidad de un integrador
+numérico, cómo funciona el método de Gragg--Bulirsch--Stoer que hemos programado y
+metido en GMAT, por qué el Bulirsch--Stoer de GMAT falla con fuerzas que dependen
+del tiempo, cómo se ha validado todo y qué significa calcularlo en serie o en
+paralelo. También resume la mecánica orbital de la misión elegida, las órbitas
+de tipo Molniya. Al final se resume la arquitectura de GMAT y del servidor MCP.
+Cada sección remite al fichero del proyecto donde está implementada.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+%=====================================================================
+\section{El problema: propagar una órbita}
+%=====================================================================
+
+\subsection{Problema de Cauchy}
+
+Propagar una órbita es resolver un \emph{problema de valor inicial} (problema de
+Cauchy): dado el estado en un instante $t_0$, encontrar el estado en instantes
+posteriores. El estado de un satélite son su posición $\vect r$ y su velocidad
+$\vect v$, seis números:
+\begin{equation}
+  \frac{d\U}{dt} = \F(\U, t), \qquad \U(t_0) = \U_0, \qquad
+  \U = \begin{pmatrix} \vect r \\ \vect v \end{pmatrix} \in \mathbb{R}^6,
+  \qquad
+  \F(\U,t) = \begin{pmatrix} \vect v \\ \vect a(\vect r, \vect v, t) \end{pmatrix}.
+  \label{eq:cauchy}
+\end{equation}
+La ecuación de Newton $\ddot{\vect r} = \vect a$, de segundo orden, se ha
+convertido en un sistema de primer orden duplicando la dimensión. Todo lo que
+sigue trabaja con esta forma, que es la que usa GMAT (el \code{ODEModel} calcula
+$\F$ y el integrador avanza $\U$).
+
+Si $\F$ es lipschitziana en $\U$, el problema tiene solución única (teorema de
+Picard--Lindelöf). Las fuerzas gravitatorias lo son mientras el satélite no pase
+por el centro de la Tierra.
+
+\subsection{Modelos de fuerzas usados}
+
+\paragraph{Dos cuerpos.} La Tierra como masa puntual:
+\begin{equation}
+  \vect a = -\frac{\mu}{\norm{\vect r}^3}\,\vect r, \qquad
+  \mu = 398\,600{,}4415~\text{km}^3/\text{s}^2 .
+\end{equation}
+Es el único caso con solución exacta, y por eso sirve para validar
+(Sección~\ref{sec:kepler}). Además es \emph{autónomo}: $\F$ no depende de $t$.
+
+\paragraph{$J_2$.} Solo el achatamiento de la Tierra, el término de grado 2 y
+orden 0 del potencial de abajo ($J_2 = -\bar C_{20}\sqrt5 = 1{,}0826269\cdot10^{-3}$).
+Es el que gobierna la evolución secular de las órbitas de la misión
+(Sección~\ref{sec:molniya}). Es zonal (no depende de la longitud), así que tampoco
+depende de $t$.
+
+\paragraph{$J_2$ + Sol + Luna.} Lo anterior más la atracción del Sol y de la Luna
+como masas puntuales: la perturbación que, a largo plazo, cambia la excentricidad
+de una Molniya y hace subir o bajar su perigeo.
+
+\paragraph{Modelo completo.} Gravedad terrestre con armónicos esféricos hasta
+grado y orden 20 (modelo JGM-3) más la atracción del Sol y de la Luna como masas
+puntuales. El potencial terrestre es
+\begin{equation}
+  V(r,\phi,\lambda) = \frac{\mu}{r}\left[1 + \sum_{n=2}^{20}\left(\frac{R_\oplus}{r}\right)^{n}
+  \sum_{m=0}^{n} \bar P_{nm}(\sin\phi)\,\bigl(\bar C_{nm}\cos m\lambda + \bar S_{nm}\sin m\lambda\bigr)\right],
+\end{equation}
+con $\phi$ y $\lambda$ la latitud y la longitud \emph{terrestres} (que giran con
+la Tierra), $\bar P_{nm}$ las funciones de Legendre normalizadas y $\bar C_{nm},
+\bar S_{nm}$ los coeficientes del modelo. Dos consecuencias importantes:
+\begin{itemize}
+  \item \textbf{$\F$ depende explícitamente del tiempo.} El campo de gravedad está
+  fijo a la Tierra, que gira; visto desde el sistema inercial donde se integra, la
+  fuerza en un mismo punto del espacio cambia con $t$. Lo mismo pasa con el Sol y la
+  Luna, cuyas posiciones se leen de efemérides (DE405, mediante la biblioteca
+  CSPICE). Esto será clave en la Sección~\ref{sec:fallo}.
+  \item \textbf{$\F$ cambia rápido.} Un armónico de grado $n$ varía con una escala
+  angular de unos $180^\circ/n$; en una LEO de periodo $T\approx 5830$~s, el grado
+  20 produce variaciones de la fuerza con periodo del orden de $T/20\approx 290$~s.
+  \item \textbf{$\F$ es cara.} Evaluar la gravedad 20$\times$20 y las efemérides
+  cuesta mucho más que el resto del integrador: en GMAT, el 99\,\% del tiempo del
+  GBS se va en evaluar $\F$ (Sección~\ref{sec:paralelo}).
+\end{itemize}
+
+\subsection{Solución exacta del problema de dos cuerpos}
+\label{sec:kepler}
+
+En dos cuerpos el movimiento es una cónica fija, y el estado en cualquier instante
+se calcula sin integrar (prototipo en \code{prototipo\_python/kepler.py}; en
+los estudios la calcula el propio script de GMAT, ver la Sección~\ref{sec:error}). Con el semieje mayor
+$a = \bigl(2/r_0 - v_0^2/\mu\bigr)^{-1}$, el movimiento medio $n=\sqrt{\mu/a^3}$ y
+$\sigma_0 = \vect r_0\cdot\vect v_0/\sqrt\mu$, el incremento de anomalía excéntrica
+$\Delta E$ recorrido en un tiempo $\Delta t$ cumple la ecuación de Kepler
+\begin{equation}
+  n\,\Delta t = \Delta E - \Bigl(1 - \frac{r_0}{a}\Bigr)\sin\Delta E
+  + \frac{\sigma_0}{\sqrt a}\,(1-\cos\Delta E),
+\end{equation}
+que se resuelve por Newton. Con $\Delta E$ se obtienen las funciones $f$, $g$ de
+Lagrange y el estado final $\vect r = f\vect r_0 + g\vect v_0$,
+$\vect v = \dot f\vect r_0 + \dot g\vect v_0$. Esta solución, exacta salvo redondeo,
+es la referencia contra la que se mide el error en dos cuerpos.
+
+\subsection{La misión: órbitas de tipo Molniya}
+\label{sec:molniya}
+
+Una órbita Molniya es muy excéntrica ($e\approx0{,}74$), con un periodo de medio
+día sidéreo ($a = 26\,561{,}76$~km, $T\approx11{,}97$~h), inclinación de
+$63{,}4349^\circ$ y el apogeo sobre el hemisferio norte ($\omega = 270^\circ$). El
+satélite pasa unas 8 de cada 12 horas muy alto sobre latitudes altas, donde los
+geoestacionarios se ven muy bajos en el horizonte, y como el periodo es medio día
+sidéreo su traza se repite cada día sobre las mismas longitudes. Shijian-31 (SJ31
+en el catálogo) es una órbita parecida con un periodo algo mayor, 12,485~h: en
+cada vuelta la Tierra gira unos $188^\circ$ en vez de $180^\circ$, y el apogeo
+deriva unos $8^\circ$ hacia el oeste por vuelta.
+
+\paragraph{Evolución secular con $J_2$.} Promediando el efecto de $J_2$ en una
+vuelta, $a$, $e$ e $i$ no cambian, pero el nodo y el perigeo giran a ritmo
+constante (con $n=\sqrt{\mu/a^3}$ y $p = a(1-e^2)$):
+\begin{equation}
+  \dot\Omega = -\frac32\,nJ_2\Bigl(\frac{R}{p}\Bigr)^2\cos i, \qquad
+  \dot\omega = \frac34\,nJ_2\Bigl(\frac{R}{p}\Bigr)^2\bigl(4-5\sin^2 i\bigr).
+  \label{eq:j2}
+\end{equation}
+$\dot\omega$ se anula en la \textbf{inclinación crítica}
+$i_c = \arcsin\sqrt{4/5} = 63{,}4349^\circ$: el perigeo queda congelado y el apogeo
+sigue sobre el hemisferio norte. Para la Molniya, $\dot\Omega\approx-0{,}148^\circ$/día.
+Son fórmulas para elementos \emph{medios}; el catálogo da elementos
+\emph{osculadores} en la época inicial, así que lo medido se aparta un poco
+(estudio E4).
+
+\paragraph{Por qué le conviene al GBS.} La velocidad en el perigeo es
+$(1+e)/(1-e)\approx6{,}7$ veces la del apogeo: un integrador tiene que dar pasos
+cortos durante unos minutos cerca del perigeo y puede dar pasos de horas en el
+apogeo. El GBS adapta a la vez el paso y el orden (Sección~\ref{sec:orden}), y la
+fuerza ($J_2$, Sol, Luna) es suave, justo el caso en el que la extrapolación es
+competitiva (Sección~\ref{sec:cuando}). Además los estudios de la misión piden
+propagaciones de meses o años, donde el coste por vuelta importa.
+
+%=====================================================================
+\section{Esquemas numéricos: error, orden y estabilidad}
+%=====================================================================
+
+\subsection{Esquema de un paso}
+
+Un esquema numérico sustituye la solución continua por una sucesión $\U^n \approx
+\U(t_n)$, con $t_{n+1} = t_n + h_n$. Un esquema \emph{de un paso} calcula
+$\U^{n+1}$ solo a partir de $\U^n$:
+\begin{equation}
+  \U^{n+1} = \U^n + h\,\Phi(\U^n, t_n; h),
+\end{equation}
+donde $\Phi$ es la \emph{función incremento}. El GBS, los Runge--Kutta y Euler son
+de un paso.
+
+\subsection{Error local, error global y orden}
+
+\begin{definicion}[Error local de truncación]
+Es lo que se equivoca un solo paso partiendo de la solución exacta:
+$\boldsymbol\tau_{n+1} = \U(t_{n+1}) - \U(t_n) - h\,\Phi(\U(t_n),t_n;h)$.
+\end{definicion}
+
+\begin{definicion}[Orden]
+El esquema tiene orden $p$ si $\boldsymbol\tau = O(h^{p+1})$. Es \emph{consistente}
+si $p\geq 1$.
+\end{definicion}
+
+El \emph{error global} $\vect E^n = \U(t_n) - \U^n$ acumula los errores locales de
+$N = (t_f - t_0)/h$ pasos. Si el esquema es consistente y estable (la función
+incremento es lipschitziana en $\U$), se cumple
+\begin{equation}
+  \norm{\vect E^n} \le C\,h^{p}, \qquad\text{con } C \text{ que crece como } e^{L(t_n - t_0)},
+\end{equation}
+es decir, \textbf{consistencia + estabilidad $\Rightarrow$ convergencia} (análogo
+del teorema de Lax para EDO): se pierde una potencia de $h$ al acumular unos
+$1/h$ errores locales. El orden se comprueba experimentalmente midiendo el error
+para varios $h$: en escala logarítmica, $\log\norm{\vect E}$ frente a $\log h$ es una
+recta de pendiente $p$. Es lo que hace el primer panel de la
+Figura~\ref{fig:validacion}.
+
+\subsection{Euler explícito y la estabilidad absoluta}
+
+El esquema más sencillo es Euler explícito, $\U^{n+1} = \U^n + h\F(\U^n,t_n)$, de
+orden 1. Está en la DLL (\code{Euler.cpp}) como plantilla mínima de integrador y
+como prueba de que nuestro código manda en la integración.
+
+Para entender qué le pasa en una órbita basta el problema lineal modelo
+$\dot u = \lambda u$. Un paso de un esquema de un paso da $u^{n+1} = R(z)\,u^n$
+con $z = \lambda h$; $R$ es el \emph{factor de amplificación} y la \emph{región de
+estabilidad absoluta} es $\{z : |R(z)|\le 1\}$. Una órbita circular, linealizada,
+se comporta como un oscilador: autovalores $\lambda = \pm i\omega$ con $\omega =
+2\pi/T$, sobre el eje imaginario. Para Euler, $R(z) = 1+z$ y
+\begin{equation}
+  |R(i\omega h)| = \sqrt{1 + \omega^2 h^2} > 1 \quad\text{para todo } h>0,
+\end{equation}
+así que la amplitud crece en cada paso: la órbita circular se abre en espiral. En
+GMAT, una LEO circular de 7000~km propagada un día con Euler y paso de 60~s acaba
+con un semieje mayor de 23\,627~km y excentricidad 0,21. Euler implícito
+($R = 1/(1-z)$) hace lo contrario, con $|R|<1$: la órbita cae. Los métodos de orden
+alto (Runge--Kutta, GBS) tienen $|R(i\omega h)|$ muy próximo a 1 para los pasos que
+eligen, y en la práctica el error que domina es el de truncación, no esta deriva.
+
+\subsection{Runge--Kutta y pares encajados}
+
+Un Runge--Kutta de $s$ etapas evalúa $\F$ en $s$ puntos dentro del paso y combina
+las pendientes:
+\begin{equation}
+  \vect k_i = \F\Bigl(\U^n + h\sum_{j<i} a_{ij}\vect k_j,\; t_n + c_i h\Bigr),\qquad
+  \U^{n+1} = \U^n + h\sum_{i=1}^{s} b_i \vect k_i .
+\end{equation}
+Los integradores de GMAT con los que nos comparamos son \emph{pares encajados}: con
+las mismas etapas se forman dos soluciones de órdenes $p$ y $p+1$ (con pesos $b_i$
+y $\hat b_i$), y su diferencia estima el error local sin evaluaciones extra:
+\code{RungeKutta89} (Verner, órdenes 8 y 9, 16 etapas) y \code{PrinceDormand78}
+(órdenes 7 y 8, 13 etapas). Son de \emph{orden fijo}: para ganar precisión solo
+pueden reducir el paso.
+
+%=====================================================================
+\section{Paso adaptativo y medida del error}
+\label{sec:adaptativo}
+%=====================================================================
+
+\subsection{Control del paso}
+
+Con una estimación $\text{err}$ del error local de un paso de tamaño $h$, y
+sabiendo que ese error se comporta como $C\,h^{q}$ (con $q = p+1$ para un método
+de orden $p$), el paso que daría justo la tolerancia es
+$h\,(\text{tol}/\text{err})^{1/q}$. En la práctica se aplica con márgenes:
+\begin{equation}
+  h_{\text{nuevo}} = h\cdot\min\Bigl(f_{\max},\, \max\bigl(f_{\min},\;
+  s\,(\rho\,\text{tol}/\text{err})^{1/q}\bigr)\Bigr).
+  \label{eq:control}
+\end{equation}
+Si $\text{err}\le\text{tol}$ el paso se acepta y el siguiente se hace con
+$h_{\text{nuevo}}$ (normalmente mayor); si no, se \emph{rechaza} y se repite con
+$h_{\text{nuevo}}$ (menor). En nuestro GBS: $s = 0{,}94$, $\rho = 0{,}65$ (se apunta
+al 65\,\% de la tolerancia para evitar rechazos), $f_{\min} = 0{,}2$ y
+$f_{\max} = 4$. Además GMAT acota el paso entre \code{MinStep} y \code{MaxStep}.
+El resultado se ve en el tercer panel de la Figura~\ref{fig:validacion}: en una
+órbita muy excéntrica el paso se encoge en el perigeo, donde todo cambia deprisa, y
+se alarga hasta \code{MaxStep} en el apogeo.
+
+\subsection{La medida del error en GMAT: \code{RSSStep}}
+
+GMAT no compara el error con la tolerancia en valor absoluto, sino relativo a lo
+que ha cambiado el estado en el paso. Con $\boldsymbol\delta$ la estimación del error
+y $\Delta\vect r$, $\Delta\vect v$ el cambio de posición y velocidad en el paso,
+la opción \code{ErrorControl = RSSStep} usa
+\begin{equation}
+  \text{err} = \max\left(\frac{\norm{\boldsymbol\delta_{\vect r}}}{\norm{\Delta\vect r}},\;
+  \frac{\norm{\boldsymbol\delta_{\vect v}}}{\norm{\Delta\vect v}}\right),
+\end{equation}
+pasando al error absoluto si $\norm{\Delta}^2 < 0{,}1$. Por eso el parámetro
+\code{Accuracy} de GMAT es una tolerancia \emph{relativa por paso}, y una misma
+\code{Accuracy} no da el mismo error final con integradores distintos. Nuestro GBS
+no calcula esta medida: se la pide a GMAT (\code{physicalModel->EstimateError}),
+así que usa exactamente la misma que los integradores de GMAT. La versión Python
+(\code{rss\_step\_error} en \code{gbs.py}) es una copia de la de GMAT.
+
+%=====================================================================
+\section{Extrapolación de Richardson}
+%=====================================================================
+
+La idea de fondo del GBS es vieja y sencilla. Supongamos que calculamos una
+cantidad $A$ con un procedimiento que depende de un parámetro $h$ y cuyo error
+tiene un desarrollo asintótico conocido:
+\begin{equation}
+  A(h) = A + c_1 h^{\gamma} + c_2 h^{2\gamma} + c_3 h^{3\gamma} + \cdots
+\end{equation}
+con $c_i$ que \emph{no dependen de $h$}. Si se calcula con $h$ y con $h/2$, la
+combinación
+\begin{equation}
+  A_1(h) = A(h/2) + \frac{A(h/2) - A(h)}{2^{\gamma} - 1}
+  = A + O(h^{2\gamma})
+\end{equation}
+elimina el término principal del error. Repitiendo con más valores de $h$ se
+eliminan $c_2$, $c_3$\ldots: es la \emph{extrapolación de Richardson}. Visto de otra
+forma, se ajusta un polinomio en $h^\gamma$ a los valores $A(h_0), A(h_1),\ldots$ y
+se evalúa en $h = 0$.
+
+Lo crucial es el exponente $\gamma$: cada eliminación gana $\gamma$ órdenes. Si el
+error solo tuviera potencias \emph{pares} de $h$ ($\gamma = 2$), cada extrapolación
+ganaría dos órdenes. El método de Gragg consigue exactamente eso.
+
+%=====================================================================
+\section{El método de Gragg (punto medio modificado)}
+%=====================================================================
+
+\subsection{El esquema}
+
+Para cruzar un paso grande $H$ se dan $n$ subpasos pequeños $h = H/n$
+(\code{gragg} en \code{gbs.py}, \code{GBS::Gragg} en C++):
+\begin{align}
+  \vect z_0 &= \U(t), \\
+  \vect z_1 &= \vect z_0 + h\,\F(\vect z_0, t) && \text{(un Euler para arrancar)},\\
+  \vect z_{m+1} &= \vect z_{m-1} + 2h\,\F(\vect z_m,\, t + m h), \quad m = 1,\ldots,n-1
+  && \text{(punto medio)},\\
+  S(t+H;\,h) &= \tfrac12\bigl(\vect z_n + \vect z_{n-1} + h\,\F(\vect z_n, t+H)\bigr)
+  && \text{(suavizado final)}.
+\end{align}
+El cuerpo es la regla del punto medio ($\vect z_{m+1} - \vect z_{m-1} = 2h\,\vect
+z'_m$), de orden 2. Cuesta $n+1$ evaluaciones de $\F$ por paso. El suavizado final
+es la forma habitual de escribir el de Gragg,
+$\frac14(\vect z_{n-1} + 2\vect z_n + \vect z_{n+1})$, sustituyendo
+$\vect z_{n+1} = \vect z_{n-1} + 2h\F(\vect z_n)$.
+
+\textbf{Cada derivada se evalúa en su instante:} $\vect z_m$ aproxima el estado en
+$t + mh$, y es ahí donde hay que evaluar $\F$. Con fuerzas autónomas da igual, pero
+con fuerzas que dependen del tiempo, equivocarse aquí rompe el método
+(Sección~\ref{sec:fallo}).
+
+\subsection{Por qué solo potencias pares}
+
+\begin{teorema}[Gragg, 1965]
+Si $\F$ es suficientemente regular y $n$ es par, el resultado suavizado admite un
+desarrollo asintótico en potencias pares del subpaso,
+\begin{equation}
+  S(t+H;\,h) = \U(t+H) + \sum_{i\ge 1} \vect e_i(t+H)\, h^{2i},
+\end{equation}
+con coeficientes $\vect e_i$ que no dependen de $h$.
+\end{teorema}
+
+La razón es la \emph{simetría} de la regla del punto medio: si se intercambian
+pasado y futuro ($h\to -h$) la fórmula no cambia, y un método simétrico solo puede
+tener términos pares en su error. El arranque con Euler y la naturaleza de dos
+pasos del punto medio introducen además una componente parásita que alterna de
+signo de un subpaso al siguiente, del tipo $(-1)^m$; el suavizado final la
+amortigua y, con $n$ par, el término oscilante queda con un signo fijo y se
+incorpora al desarrollo. Por eso la secuencia de subpasos del GBS es siempre par.
+
+%=====================================================================
+\section{Extrapolación de Bulirsch--Stoer}
+%=====================================================================
+
+\subsection{La tabla de extrapolación}
+
+Bulirsch y Stoer (1966) combinaron las dos ideas: repetir el mismo paso $H$ con
+Gragg usando $n_0 < n_1 < n_2 < \cdots$ subpasos y extrapolar a $h\to 0$ en la
+variable $h^2$. Usamos la secuencia de Deuflhard
+\begin{equation}
+  n_k = 2(k+1) = 2, 4, 6, 8, 10, 12, 14, 16 \qquad (k = 0,\ldots,7).
+\end{equation}
+Con $T_{k,0} = S(t+H;\, H/n_k)$, el polinomio interpolador en $h^2$ evaluado en
+$h = 0$ se construye por filas con la recurrencia de Aitken--Neville
+(\code{extrapolate} en \code{gbs.py}):
+\begin{equation}
+  T_{k,j} = T_{k,j-1} + \frac{T_{k,j-1} - T_{k-1,j-1}}{(n_k/n_{k-j})^2 - 1},
+  \qquad j = 1,\ldots,k.
+  \label{eq:neville}
+\end{equation}
+\begin{center}
+\begin{tabular}{c|cccc}
+  $n_k$ & $j=0$ & $j=1$ & $j=2$ & $j=3$ \\ \hline
+  2 & $T_{0,0}$ \\
+  4 & $T_{1,0}$ & $T_{1,1}$ \\
+  6 & $T_{2,0}$ & $T_{2,1}$ & $T_{2,2}$ \\
+  8 & $T_{3,0}$ & $T_{3,1}$ & $T_{3,2}$ & $T_{3,3}$
+\end{tabular}
+\end{center}
+Cada columna elimina un término $h^{2i}$ del error: $T_{k,j}$ es un método de orden
+$2j+2$, así que la diagonal $T_{k,k}$ tiene orden $2k+2$. Con 4 filas se tiene ya
+orden 8. El primer panel de la Figura~\ref{fig:validacion} lo comprueba: con $1,2,3,4$
+filas fijas los órdenes medidos son $2{,}0$, $4{,}1$, $6{,}2$ y $8{,}8$.
+
+\subsection{Estimación del error y paso óptimo}
+
+Dos elementos consecutivos de la última fila dan la estimación del error:
+\begin{equation}
+  \text{err}_k = \norm{T_{k,k} - T_{k,k-1}}_{\text{RSSStep}} \approx
+  \text{error local de } T_{k,k-1} = O(H^{2k+1}).
+\end{equation}
+Estrictamente, estima el error de $T_{k,k-1}$, pero se acepta $T_{k,k}$, que es más
+preciso (\emph{extrapolación local}, como hacen los pares de Runge--Kutta). Como
+$\text{err}_k\sim C H^{2k+1}$, la regla~\eqref{eq:control} con $q = 2k+1$ da el
+paso óptimo para la fila $k$:
+\begin{equation}
+  H_k = H\cdot 0{,}94\,\bigl(0{,}65\,\text{tol}/\text{err}_k\bigr)^{1/(2k+1)},
+\end{equation}
+limitado a $[0{,}2H,\;4H]$ (\code{step\_factor}).
+
+\subsection{Control del orden: cuántas filas usar}
+\label{sec:orden}
+
+La gran ventaja de la extrapolación es que el \emph{orden también es variable}:
+más filas significa más orden, pero también más coste. Calcular hasta la fila $k$
+cuesta
+\begin{equation}
+  A_k = \sum_{i=0}^{k} (n_i + 1) \quad\text{evaluaciones de } \F,
+\end{equation}
+y avanza un tiempo $H_k$, así que el \emph{trabajo por unidad de tiempo} es
+$W_k = A_k / H_k$. Se busca la fila con menor $W_k$ (Hairer, Nørsett y Wanner, II.9,
+simplificado). En cada intento de paso, con una fila objetivo $k_{\text{opt}}$
+(\code{gbs\_step}):
+\begin{enumerate}
+  \item Se calculan filas $k = 0, 1, 2, \ldots$ hasta, como mucho, $k_{\text{opt}}+1$.
+  \item El paso se \textbf{acepta} en cuanto una fila $k\ge k_{\text{opt}}-1$ cumple
+  $\text{err}_k\le\text{tol}$. Para el paso siguiente:
+  \begin{itemize}
+    \item si $W_{k-1} < 0{,}8\,W_k$, se baja a $k-1$ filas con paso $H_{k-1}$;
+    \item si $W_k < 0{,}9\,W_{k-1}$, se sube a $k+1$ filas con paso
+    $H_k\,A_{k+1}/A_k$;
+    \item si no, se mantienen $k$ filas con paso $H_k$.
+  \end{itemize}
+  \item Si se llega a $k_{\text{opt}}+1$ sin cumplir la tolerancia, el paso se
+  \textbf{rechaza} y se repite con el paso óptimo de la fila objetivo.
+\end{enumerate}
+La fila objetivo inicial crece con la exigencia:
+$k_{\text{opt}} = \lfloor -0{,}6\log_{10}\text{tol} + 2\rfloor$,
+limitada a $[1, 6]$ (la misma fórmula en Python y en C++). A partir del primer paso la elige el propio control.
+
+\subsection{Cuándo conviene la extrapolación}
+\label{sec:cuando}
+
+Un Runge--Kutta de orden fijo, para ganar precisión, solo puede acortar el paso. El
+GBS puede además subir el orden, y el orden alto se paga con pocas evaluaciones
+extra (una fila más). Por eso la extrapolación es competitiva cuando:
+\begin{itemize}
+  \item se piden tolerancias exigentes;
+  \item $\F$ es suave, de modo que los desarrollos asintóticos valen con pasos
+  grandes (en dos cuerpos el GBS llega a pasos de 2700~s, el \code{MaxStep}).
+\end{itemize}
+El segundo panel de la Figura~\ref{fig:validacion} lo muestra frente a Euler y RK4
+de paso fijo. El precio es que todo descansa en el desarrollo asintótico: si el
+paso es demasiado grande para que el desarrollo valga, la estimación del error
+deja de ser fiable (Sección~\ref{sec:limitacion}).
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{validacion_gbs.png}
+  \caption{Validación del GBS en Python contra la solución de Kepler
+  (\code{prototipo\_python/validar\_gbs.py}). (1) Orden medido con $1$--$4$ filas fijas:
+  cada fila gana dos órdenes. (2) Error tras un día frente a evaluaciones de $\F$:
+  el GBS adaptativo alcanza en el mismo coste errores muchísimo menores que Euler y
+  RK4. (3) Paso adaptativo en una órbita con $e = 0{,}74$: el paso se encoge en el
+  perigeo y llega a \code{MaxStep} en el apogeo.}
+  \label{fig:validacion}
+\end{figure}
+
+%=====================================================================
+\section{El fallo del Bulirsch--Stoer de GMAT}
+\label{sec:fallo}
+%=====================================================================
+
+GMAT trae su propio \code{BulirschStoer}. En la comparativa resultó muy lento con
+el modelo completo: en LEO, a tolerancia $10^{-11}$, da 21\,853 pasos y tarda 74~s,
+frente a 1469 pasos y 1,5~s de nuestro GBS. En dos cuerpos, en cambio, se
+comportaba bien. La causa está en una línea de su \code{MidpointMethod}: el subpaso
+$\vect z_i$, que aproxima el estado en $t+ih$, se evalúa en $t + (i-1)h$.
+
+\paragraph{Por qué no se nota en dos cuerpos.} Si $\F$ no depende de $t$, el
+instante que se le pase da igual: el resultado es idéntico. Y así fue: en dos
+cuerpos, el original y la versión corregida dan exactamente los mismos números.
+
+\paragraph{Por qué rompe el método con fuerzas que dependen del tiempo.} Evaluar
+en $t+(i-1)h$ en vez de en $t+ih$ equivale a usar
+\begin{equation}
+  \F(\vect z_i, t + ih - h) = \F(\vect z_i, t+ih) - h\,\partial_t\F + O(h^2).
+\end{equation}
+Cada subpaso del punto medio comete así un error extra de tamaño
+$2h\cdot h\,\partial_t\F = O(h^2)$, y los $n = H/h$ subpasos lo acumulan hasta un
+término de orden $H\,h\,\partial_t\F$: un término \textbf{proporcional a $h$}. La
+simetría se pierde y el desarrollo de Gragg pasa a tener potencias impares. La
+extrapolación~\eqref{eq:neville}, que supone potencias pares, no puede eliminar un
+término en $h$. Las columnas dejan de ganar dos órdenes, la estimación del error se
+queda grande y el control del paso responde reduciendo $H$ una y otra vez: de ahí los
+miles de pasos.
+
+\paragraph{Comprobación.} \code{BulirschStoerCorregido} es una copia del de GMAT
+con esa única línea cambiada (evaluar en $t+ih$). Con el modelo completo, en LEO a
+$10^{-11}$, baja de 21\,853 a 1812 pasos y de 74~s a 5,4~s. Nuestra copia
+(\code{BulirschStoerGMAT}) es el fuente de GMAT sin más cambios que los contadores,
+y en dos cuerpos las dos versiones dan exactamente los mismos números, como predice
+la teoría.
+
+%=====================================================================
+\section{Cómo se mide el error}
+\label{sec:error}
+%=====================================================================
+
+Todas las referencias se calculan \emph{dentro del script de GMAT} con
+\code{Variable}, y Python solo lee lo que GMAT reporta. Los únicos números físicos
+que escribe Python en un script son datos de entrada: elementos iniciales,
+tolerancias, duraciones y $\mu$, $R$ y $J_2$.
+
+\subsection{Frente a la solución exacta o a una referencia}
+
+En dos cuerpos se compara la posición con la de Kepler
+(Sección~\ref{sec:kepler}). GMAT no deja asignar la anomalía media, así que el script
+calcula $M = M_0 + nt$, resuelve $E - e\sin E = M$ con 30 iteraciones de Newton y
+asigna la anomalía verdadera a una segunda nave, \code{SatKepler}
+(\code{gbs\_gmat/plantillas/fragmentos/kepler\_muestra.tpl}).
+
+Con otros modelos no hay solución exacta: se compara con una propagación de
+referencia mucho más precisa (PrinceDormand78 a $10^{-13}$ y paso máximo de 60~s),
+y una segunda referencia (RungeKutta89, igual) da la incertidumbre de la primera
+(estudio E3).
+
+\subsection{Ida y vuelta}
+
+La prueba de ida y vuelta (la que recomienda la documentación de GMAT) no
+necesita referencia:
+\begin{enumerate}
+  \item propagar desde $\U_0$ hacia delante 10 días;
+  \item propagar hacia atrás hasta la época inicial;
+  \item medir $\norm{\vect r_{\text{vuelta}} - \vect r_0}$.
+\end{enumerate}
+El problema exacto es reversible (volver deshace la ida), así que toda la
+diferencia es error numérico. Si la parada no cae exactamente en la época inicial
+(desfase $\Delta t$), se compara con $\vect r_0 + \vect v_0\,\Delta t$. Como la ida y
+la vuelta cometen errores parecidos que no se cancelan, el error de ida y vuelta
+suele salir del orden del doble del error de ida. En dos cuerpos, donde se tienen
+las dos medidas, así ocurre (por ejemplo, $8{,}9\cdot10^{-3}$~km frente a
+$4{,}5\cdot10^{-3}$~km para el GBS en LEO a $10^{-11}$).
+
+\begin{nota}[la ida y vuelta puede engañar]
+Si en la vuelta se repiten casi los mismos pasos, parte del error de la ida se
+deshace al volver y el error de ida y vuelta sale \emph{menor} que el real. Pasa
+cuando manda el paso máximo (todos los pasos valen \code{MaxStep}, como en el apogeo
+de una Molniya) y es más marcado con métodos simétricos como el punto medio de
+Gragg. Medido en una LEO de 550~km, $i=50^\circ$, modelo completo, un día y
+tolerancia $10^{-11}$, frente a dos referencias que difieren entre sí
+$2\cdot10^{-6}$~km:
+
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+Integrador & error real tras la ida & ida y vuelta & ida y vuelta / real \\
+\midrule
+GBS, \code{MaxStep} 2700~s & $6{,}7\cdot10^{-5}$~km & $8{,}1\cdot10^{-5}$~km & 1,2 \\
+GBS, \code{MaxStep} 300~s  & $1{,}1\cdot10^{-5}$~km & $1{,}1\cdot10^{-7}$~km & 0,01 \\
+PrinceDormand78           & $(2\text{--}5)\cdot10^{-6}$~km & $4{,}7\cdot10^{-7}$~km & 0,1--0,2 \\
+RungeKutta89              & $(0{,}8\text{--}1)\cdot10^{-5}$~km & $1{,}9\cdot10^{-5}$~km & 2--2,4 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+El cociente depende del integrador, así que la ida y vuelta puede cambiar el orden
+de una comparativa. Por eso los estudios usan el error real (Kepler o referencia) y
+conservan la ida y vuelta como segunda medida.
+\end{nota}
+
+\subsection{Coste}
+
+Se usan dos medidas: el tiempo de cálculo que informa GMAT (\code{Total Run Time},
+el mejor de tres ejecuciones si el caso es rápido) y el número de pasos. El coste
+real es el número de evaluaciones de $\F$; los pasos no son comparables entre
+métodos, porque cada paso del GBS evalúa $\F$ decenas de veces y uno de RK89, 16.
+
+\subsection{El suelo del redondeo}
+
+La aritmética de doble precisión tiene un error relativo de
+$\varepsilon \approx 2{,}2\cdot10^{-16}$ por operación. Los errores de redondeo de
+miles de pasos, con signos al azar, se acumulan como un paseo aleatorio
+($\propto\sqrt N$). Por debajo de ese nivel, pedir más tolerancia no mejora el
+resultado: solo cuesta más.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{comparativa_error_coste.png}
+  \caption{Comparativa antigua dentro de GMAT (batería de 100 casos, anterior a la
+  reestructuración): error de ida y vuelta frente a tiempo de cálculo, tolerancias de $10^{-9}$ a $10^{-13}$. Con el
+  modelo completo, el Bulirsch--Stoer de GMAT (naranja) se dispara por el fallo de
+  la Sección~\ref{sec:fallo}; corregido (verde), vuelve a ser razonable.}
+  \label{fig:comparativa}
+\end{figure}
+
+%=====================================================================
+\section{Limitación: pasos largos con la gravedad 20$\times$20}
+\label{sec:limitacion}
+%=====================================================================
+
+Con el modelo completo y tolerancias muy finas ($10^{-12}$, $10^{-13}$), el error de
+ida y vuelta del GBS se estanca en torno a $10^{-4}$~km en LEO, mientras que
+PrinceDormand78 sigue bajando. Las pruebas del \code{README} de la comparativa
+acotan la causa a la gravedad 20$\times$20 y a los pasos largos (limitando
+\code{MaxStep} a 300~s el error baja casi seis veces).
+
+La explicación probable (\textbf{es una hipótesis, no está demostrada}) sale de la
+teoría anterior. Todo el GBS se basa en el desarrollo asintótico de Gragg, que solo
+describe bien el error cuando el paso es pequeño frente a la escala de tiempo en que
+cambia $\F$. Los armónicos de grado 20 varían con periodos de unos 290~s en LEO
+(Sección~1.2). Con pasos de 600 a 2700~s la fuerza oscila varias veces dentro de un
+paso: el desarrollo aún no ha convergido y la diferencia entre las dos últimas
+columnas subestima el error real. El GBS cree que cumple la tolerancia y no la
+cumple. PrinceDormand78 da pasos de unos 120~s y no sufre el problema. El
+\code{BulirschStoerCorregido} se estanca en el mismo punto, lo que apunta a una
+propiedad del método de extrapolación con pasos largos y no a un fallo de nuestra
+traducción.
+
+%=====================================================================
+\section{Serie y paralelo}
+\label{sec:paralelo}
+%=====================================================================
+
+\subsection{De dónde sale el paralelismo}
+
+En un paso GBS, cada fila $T_{k,0}$ es un Gragg independiente: todos parten del
+mismo $\U(t)$, con el mismo $H$, y solo difieren en $n_k$. Ninguna fila necesita a
+las demás; solo la extrapolación~\eqref{eq:neville}, que es barata, las combina. Por
+tanto las filas $0,\ldots,k$ se pueden calcular a la vez, una por procesador, y
+después extrapolar en serie con exactamente la misma lógica. El resultado es
+\emph{la misma trayectoria}: en Python (\code{gbs\_paralelo.py}) sale idéntica bit a
+bit a la de la versión en serie. Es un paralelismo \emph{en el método}, no en el
+problema: sirve aunque solo haya un satélite y $\F$ no se pueda partir.
+
+\subsection{Cuánto se puede ganar}
+
+\paragraph{Camino crítico.} En serie, un intento hasta la fila $k$ cuesta
+$A_k = \sum_{i\le k}(n_i+1)$ evaluaciones. En paralelo, con un procesador por fila,
+el tiempo lo marca la fila más larga, $n_k + 1$. La aceleración ideal es
+\begin{equation}
+  S_{\text{ideal}} = \frac{\sum_{i=0}^{k}(n_i+1)}{n_k+1}.
+\end{equation}
+\textbf{No es $k+1$}, porque las filas no pesan lo mismo. Con 6 filas
+($n = 2,\ldots,12$): $S = (3+5+7+9+11+13)/13 = 48/13 \approx 3{,}69$, que es
+justo lo que se mide en LEO. Las filas también se pueden emparejar (la más corta con
+la más larga: $3+13 = 5+11 = 7+9 = 16$): con solo 3 procesadores el camino crítico
+es 16 y $S = 3$.
+
+\paragraph{Ley de Amdahl.} Solo se reparte la evaluación de $\F$; la extrapolación
+y el control siguen en serie. Si una fracción $p$ del tiempo está en $\F$,
+\begin{equation}
+  S_{\text{Amdahl}} = \frac{1}{(1-p) + p/S_{\text{ideal}}}.
+\end{equation}
+En GMAT, con el modelo completo, $p\approx 0{,}99$ y $S_{\text{Amdahl}}$ queda entre
+$3{,}2$ y $4{,}1$ según el caso. Es una \emph{cota superior}: no incluye el coste de
+repartir el trabajo.
+
+\paragraph{Trabajo desperdiciado.} En serie, el paso se acepta en cuanto una fila
+cumple la tolerancia, a veces antes de $k_{\text{opt}}+1$. En paralelo se lanzan de
+antemano todas las filas hasta $k_{\text{opt}}+1$, y las que sobran se tiran. En las
+medidas es entre un 12\,\% y un 45\,\% más de evaluaciones.
+
+\paragraph{Coste de comunicación.} Repartir una fila a otro proceso cuesta del orden
+de $0{,}1$~ms en Python. Si evaluar $\F$ cuesta unos microsegundos (dos cuerpos con
+numpy), la versión en paralelo es 2 o 3 veces \emph{más lenta}; compensa a partir
+de unos 50~µs por evaluación y con 1~ms se acerca a la ideal
+(\code{prototipo\_python/serie\_paralelo.png}). La regla general es que \textbf{el grano
+de trabajo de cada tarea tiene que ser grande frente al coste de repartirla}.
+
+\subsection{Por qué la DLL no paraleliza}
+
+Dentro de GMAT, $\F$ la calcula su \code{ODEModel}, que guarda estado interno (por
+ejemplo, el vector donde escribe la derivada) y llama a CSPICE para las efemérides
+del Sol y de la Luna. CSPICE no es segura con varios hilos. Por eso el GBS de la DLL
+calcula en serie, pero cuenta lo que costaría en paralelo y cronometra $\F$, y
+\code{integradores/estudios/serie\_paralelo\_gmat.py} recoge esas medidas.
+
+\paragraph{Paralelismo que sí se mide: varios GMAT a la vez.} Lo que sí se puede
+repartir es el \emph{problema}: un análisis de misión propaga muchas órbitas
+(varias inclinaciones, varios RAAN, varios integradores) que no dependen unas de
+otras. Cada caso es un \code{GmatConsole} independiente, con su propio modelo de
+fuerzas, su propio CSPICE y su carpeta, así que se pueden lanzar $P$ a la vez.
+\code{integradores/estudios/serie\_paralelo\_procesos.py} lanza el mismo lote con $P = 1, 2, 4$
+procesos, mide el tiempo de pared total $T(P)$ y calcula la aceleración
+$S = T(1)/T(P)$ y la eficiencia $S/P$; además comprueba que cada caso da
+exactamente el mismo resultado en serie y en paralelo. El límite lo ponen los
+núcleos del ordenador y la parte que no se reparte (arrancar cada GMAT).
+
+%=====================================================================
+\section{Arquitectura: GMAT, el plugin y MCP}
+%=====================================================================
+
+\subsection{Cómo GMAT usa un integrador}
+
+GMAT separa la física del esquema numérico:
+\begin{itemize}
+  \item el \textbf{\code{ODEModel}} (el \code{ForceModel} del script) calcula
+  $\F(\U, t+\Delta t)$ con \code{GetDerivatives(estado, dt)}, y mide el error con
+  \code{EstimateError};
+  \item el \textbf{\code{Integrator}} decide cómo avanzar. Sus métodos son:
+  \begin{itemize}
+    \item \code{RawStep()}: un intento de paso;
+    \item \code{Step()}: repite intentos hasta aceptar uno;
+    \item \code{Step(dt)}: avanza exactamente \code{dt}. GMAT lo usa para llegar justo
+    a la condición de parada, por ejemplo \code{Sat.ElapsedDays = 10}.
+  \end{itemize}
+\end{itemize}
+Nuestras clases (\code{GBS}, \code{BulirschStoerGMAT}, \code{BulirschStoerCorregido}
+y las didácticas \code{Euler} y \code{RK4}) heredan de \code{Integrator} e
+implementan esos métodos. \code{RungeKutta89Contado} y \code{PrinceDormand78Contado}
+heredan de los de GMAT sin cambiar nada y solo cuentan evaluaciones.
+
+\subsection{El plugin}
+
+GMAT carga al arrancar las bibliotecas listadas en su fichero de inicio
+(\code{PLUGIN = \ldots}). Cada biblioteca exporta dos funciones:
+\begin{itemize}
+  \item \code{GetFactoryCount}: cuántas factorías trae;
+  \item \code{GetFactoryPointer}: entrega una factoría.
+\end{itemize}
+La factoría (\code{GBSFactory}) crea un objeto a partir del nombre que aparece en el
+script (\code{Prop.Type = GBS}). La DLL debe compilarse con las mismas definiciones
+que GMAT, porque si no las clases tienen distinta forma en memoria y GMAT se cae al
+cargarla. \code{gbs\_gmat/ejecutor.py} crea, para cada caso, un fichero de inicio
+propio que añade la DLL sin tocar la instalación.
+
+\subsection{El servidor MCP}
+
+El \emph{Model Context Protocol} es un protocolo abierto (mensajes JSON-RPC~2.0, aquí
+por la entrada y salida estándar) con el que una aplicación con un modelo de
+lenguaje, el \emph{cliente}, usa herramientas que ofrece un \emph{servidor}. Cada
+herramienta declara su nombre, su descripción y el esquema de sus argumentos; el
+cliente decide cuándo llamarla y recibe el resultado estructurado.
+\code{mcp\_gmat/servidor\_gmat.py} ofrece herramientas para:
+\begin{itemize}
+  \item propagar un caso con cualquier órbita, modelo, integrador, tolerancia y paso
+  máximo;
+  \item ejecutar un script de GMAT;
+  \item recompilar la DLL;
+  \item leer los resultados de los casos y de los estudios.
+\end{itemize}
+Por dentro usa el paquete \code{gbs\_gmat}, exactamente igual que los estudios. Así un asistente puede hacer
+el ciclo completo de este trabajo: cambiar el integrador, compilar, propagar y
+comparar.
+
+%=====================================================================
+\section*{Resumen en una página}
+\addcontentsline{toc}{section}{Resumen en una página}
+%=====================================================================
+
+\begin{enumerate}
+  \item Propagar es resolver $\dot\U = \F(\U,t)$; con el modelo completo $\F$ es cara,
+  cambia rápido y depende explícitamente de $t$.
+  \item Un método de orden $p$ tiene error global $O(h^p)$; Euler ($p=1$) además
+  hace crecer las órbitas por estar fuera de su región de estabilidad.
+  \item El paso adaptativo ajusta $h$ con $(\text{tol}/\text{err})^{1/q}$; GMAT mide
+  el error relativo al cambio en el paso (\code{RSSStep}).
+  \item Gragg (punto medio + suavizado, $n$ par) tiene un error con solo potencias
+  pares de $h$.
+  \item Bulirsch--Stoer extrapola varios Gragg a $h\to0$ en $h^2$
+  (Aitken--Neville): cada fila gana dos órdenes, y orden y paso se eligen por coste.
+  \item El BS de GMAT evalúa cada subpaso en el instante equivocado: invisible con
+  fuerzas autónomas, desastroso cuando dependen del tiempo, porque introduce un
+  término en $h$ que la extrapolación en $h^2$ no elimina.
+  \item El error se mide frente a Kepler (dos cuerpos) o frente a una referencia más
+  precisa; la ida y vuelta puede infravalorarlo cuando los pasos de ida y de vuelta
+  coinciden.
+  \item En la Molniya, $J_2$ hace girar nodo y perigeo; en la inclinación crítica,
+  $63{,}4349^\circ$, el perigeo queda congelado.
+  \item Las filas de la tabla son independientes: en paralelo se gana como mucho
+  $\sum(n_i+1)/(n_k+1)\approx 3{,}7$, si $\F$ es cara frente al coste de
+  repartirla.
+\end{enumerate}
+
+%=====================================================================
+\begin{thebibliography}{9}
+\addcontentsline{toc}{section}{Referencias}
+
+\bibitem{gragg} W. B. Gragg, \emph{On extrapolation algorithms for ordinary
+initial value problems}, SIAM J. Numer. Anal. \textbf{2} (1965), 384--403.
+
+\bibitem{bs} R. Bulirsch, J. Stoer, \emph{Numerical treatment of ordinary
+differential equations by extrapolation methods}, Numer. Math. \textbf{8} (1966),
+1--13.
+
+\bibitem{deuflhard} P. Deuflhard, \emph{Order and stepsize control in extrapolation
+methods}, Numer. Math. \textbf{41} (1983), 399--422.
+
+\bibitem{hnw} E. Hairer, S. P. Nørsett, G. Wanner, \emph{Solving Ordinary
+Differential Equations I: Nonstiff Problems}, 2.ª ed., Springer, 1993
+(secciones II.4, II.9).
+
+\bibitem{stoer} J. Stoer, R. Bulirsch, \emph{Introduction to Numerical Analysis},
+3.ª ed., Springer, 2002 (capítulo 7).
+
+\bibitem{montenbruck} O. Montenbruck, E. Gill, \emph{Satellite Orbits: Models,
+Methods and Applications}, Springer, 2000.
+
+\bibitem{vallado} D. A. Vallado, \emph{Fundamentals of Astrodynamics and
+Applications}, 4.ª ed., Microcosm Press, 2013.
+
+\bibitem{gmat} NASA Goddard Space Flight Center, \emph{General Mission Analysis
+Tool (GMAT): Mathematical Specifications} y documentación de la versión R2026a.
+
+\bibitem{amdahl} G. M. Amdahl, \emph{Validity of the single processor approach to
+achieving large scale computing capabilities}, AFIPS Conf. Proc. \textbf{30} (1967),
+483--485.
+
+\end{thebibliography}
+
+\end{document}

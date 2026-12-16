@@ -1,0 +1,8 @@
+{
+  "estudio": "comparativa_completa",
+  "casos": 100,
+  "lanzados": 100,
+  "paralelo": 4,
+  "segundos_total": 504.77246941699923,
+  "segundos_suma_casos": 1116.343026707982
+}

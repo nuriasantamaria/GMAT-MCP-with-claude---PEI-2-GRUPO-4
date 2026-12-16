@@ -1,0 +1,15 @@
+caso,orbita,modelo,integrador,accuracy,mision,dias,estado,procesos,t_gmat_s,segundos_reloj,inicio_unix,fin_unix,evals,intentos,aceptados,rechazados,t_integrador_s,t_campo_s,evals_trabajo_paralelo,evals_camino_critico,columna,filas,finita,lanzado
+Molniya_dos_cuerpos_GBS_1em11_ida_vuelta_1d,Molniya,dos_cuerpos,GBS,1e-11,ida_vuelta,1,ok,4,0.076,0.7659633000002941,,,6320.0,112.0,99.0,13.0,0.0038190000000000003,0.003459,8862.0,1892.0,err_r_km,1,True,False
+Molniya_dos_cuerpos_GBS_1em11_kepler_1d,Molniya,dos_cuerpos,GBS,1e-11,kepler,1,ok,4,0.07,0.7228673999998136,,,3306.0,59.0,53.0,6.0,0.0029460000000000003,0.002665,4671.0,997.0,err_kepler_r_km,4,True,False
+Molniya_dos_cuerpos_GBS_1em11_por_vuelta_1d,Molniya,dos_cuerpos,GBS,1e-11,por_vuelta,1,ok,4,0.07,0.7521369999994931,,,5702.0,102.0,96.0,6.0,0.004497,0.004063000000000001,7924.0,1706.0,Wdot_teo,4,True,False
+Molniya_dos_cuerpos_GBS_1em11_por_apogeo_1d,Molniya,dos_cuerpos,GBS,1e-11,por_apogeo,1,ok,4,0.071,0.7232175999997708,,,4213.0,85.0,79.0,6.0,0.003011,0.0027340000000000003,6316.0,1385.0,Sat.Earth.Longitude,3,True,False
+Molniya_dos_cuerpos_GBS_1em11_por_paso_1d,Molniya,dos_cuerpos,GBS,1e-11,por_paso,1,ok,4,0.072,0.7960751999999047,,,3082.0,55.0,49.0,6.0,0.00361,0.003326,4351.0,929.0,Sat.Earth.TA,49,True,False
+Molniya_dos_cuerpos_GBS_1em11_trayectoria_1d,Molniya,dos_cuerpos,GBS,1e-11,trayectoria,1,ok,4,0.084,0.7339873999990232,,,3082.0,55.0,49.0,6.0,0.002524,0.002229,4351.0,929.0,Sat.EarthFixed.X,49,True,False
+Molniya_J2_GBS_1em11_ida_vuelta_1d,Molniya,J2,GBS,1e-11,ida_vuelta,1,ok,4,0.195,0.8617240000021411,,,6114.0,109.0,96.0,13.0,0.062501,0.06179,8671.0,1847.0,err_r_km,1,True,False
+Molniya_J2_sol_luna_GBS_1em11_ida_vuelta_1d,Molniya,J2_sol_luna,GBS,1e-11,ida_vuelta,1,ok,4,0.217,0.9930456000001868,,,6223.0,111.0,97.0,14.0,0.081605,0.080708,8799.0,1877.0,err_r_km,1,True,False
+Molniya_completo_GBS_1em11_ida_vuelta_1d,Molniya,completo,GBS,1e-11,ida_vuelta,1,ok,4,0.252,0.8898255999993125,,,6309.0,114.0,99.0,15.0,0.121823,0.12101600000000001,9022.0,1926.0,err_r_km,1,True,False
+Molniya_dos_cuerpos_BulirschStoerGMAT_1em11_ida_vuelta_1d,Molniya,dos_cuerpos,BulirschStoerGMAT,1e-11,ida_vuelta,1,ok,4,0.091,0.8558044000019436,,,7939.0,138.0,94.0,44.0,0.007813,0.007157,,,err_r_km,1,True,False
+Molniya_dos_cuerpos_BulirschStoerCorregido_1em11_ida_vuelta_1d,Molniya,dos_cuerpos,BulirschStoerCorregido,1e-11,ida_vuelta,1,ok,4,0.087,0.8369928000029176,,,7329.0,120.0,88.0,32.0,0.00496,0.004511,,,err_r_km,1,True,False
+Molniya_dos_cuerpos_RungeKutta89Contado_1em11_ida_vuelta_1d,Molniya,dos_cuerpos,RungeKutta89Contado,1e-11,ida_vuelta,1,ok,4,0.085,0.8111548999986553,,,5888.0,368.0,324.0,44.0,0.005083,,,,err_r_km,1,True,False
+Molniya_dos_cuerpos_PrinceDormand78Contado_1em11_ida_vuelta_1d,Molniya,dos_cuerpos,PrinceDormand78Contado,1e-11,ida_vuelta,1,ok,4,0.083,0.8109255999988818,,,5694.0,438.0,414.0,24.0,0.0046040000000000005,,,,err_r_km,1,True,False
+Molniya_dos_cuerpos_RK4_1em11_ida_vuelta_1d,Molniya,dos_cuerpos,RK4,1e-11,ida_vuelta,1,ok,4,0.134,0.7820772000013676,,,11528.0,2882.0,2882.0,0.0,0.006973999999999999,0.006372,,,err_r_km,1,True,False

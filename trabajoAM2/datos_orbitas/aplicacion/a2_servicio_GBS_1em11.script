@@ -1,0 +1,77 @@
+%  APLICACION, paso 2: un ano de servicio a Madrid con GBS a 1e-11.
+%  Generado por datos_orbitas/aplicacion/preparar.py; no editar a mano.
+%
+%  Semieje del paso 1 (traza sin deriva). Modelo completo. GMAT calcula:
+%   - contactos_madrid.txt: ventanas en que Madrid ve el satelite por encima
+%     de 10 grados (ContactLocator, al final de la ejecucion);
+%   - por_apogeo.txt: una fila en cada apogeo (longitud, latitud, altura del
+%     perigeo y elementos).
+
+Create Spacecraft Sat;
+Sat.DateFormat = UTCGregorian;
+Sat.Epoch = '01 Jan 2000 12:00:00.000';
+Sat.CoordinateSystem = EarthMJ2000Eq;
+Sat.DisplayStateType = Keplerian;
+Sat.SMA = 26420.568379;
+Sat.ECC = 0.74;
+Sat.INC = 63.4349;
+Sat.RAAN = 270.0;
+Sat.AOP = 270.0;
+Sat.TA = 0.0;
+
+Create GroundStation Madrid;
+Madrid.CentralBody = Earth;
+Madrid.StateType = Spherical;
+Madrid.HorizonReference = Ellipsoid;
+Madrid.Location1 = 40.4168;      % latitud (grados N)
+Madrid.Location2 = 356.2962;     % longitud (grados E) = -3.7038
+Madrid.Location3 = 0.667;        % altitud (km)
+Madrid.MinimumElevationAngle = 10;
+
+%  Modelo completo: JGM3 20x20 + Sol + Luna
+Create ForceModel FM;
+FM.CentralBody = Earth;
+FM.PrimaryBodies = {Earth};
+FM.GravityField.Earth.Degree = 20;
+FM.GravityField.Earth.Order = 20;
+FM.GravityField.Earth.PotentialFile = 'JGM3.cof';
+FM.PointMasses = {Sun, Luna};
+FM.Drag = None;
+FM.SRP = Off;
+FM.ErrorControl = RSSStep;
+
+Create Propagator Prop;
+Prop.Type = GBS;
+Prop.FM = FM;
+Prop.InitialStepSize = 60;
+Prop.Accuracy = 1e-11;
+Prop.MinStep = 0.001;
+Prop.MaxStep = 2700;
+Prop.MaxStepAttempts = 50;
+Prop.StopIfAccuracyIsViolated = false;
+
+Create ContactLocator Visibilidad;
+Visibilidad.Target = Sat;
+Visibilidad.Filename = 'contactos_madrid.txt';
+Visibilidad.Observers = {Madrid};
+Visibilidad.StepSize = 60;
+Visibilidad.UseEntireInterval = true;
+Visibilidad.UseLightTimeDelay = false;
+Visibilidad.UseStellarAberration = false;
+Visibilidad.WriteReport = true;
+Visibilidad.RunMode = Automatic;
+
+Create Variable t0 t_dias h_perigeo
+Create ReportFile PorApogeo;
+PorApogeo.Filename = 'por_apogeo.txt';
+PorApogeo.WriteHeaders = true;
+PorApogeo.Precision = 16;
+
+BeginMissionSequence;
+t0 = Sat.A1ModJulian;
+While t_dias < 365;
+   Propagate Prop(Sat) {Sat.Apoapsis};
+   t_dias = Sat.A1ModJulian - t0;
+   h_perigeo = Sat.Earth.RadPer - 6378.1363;
+   Report PorApogeo t_dias Sat.Earth.Longitude Sat.Earth.Latitude Sat.Earth.Altitude h_perigeo Sat.Earth.SMA Sat.Earth.ECC Sat.EarthMJ2000Eq.INC Sat.EarthMJ2000Eq.RAAN Sat.EarthMJ2000Eq.AOP;
+EndWhile;

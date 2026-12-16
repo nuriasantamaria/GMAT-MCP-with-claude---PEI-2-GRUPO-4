@@ -1,0 +1,8 @@
+{
+  "estudio": "e1_kepler",
+  "casos": 15,
+  "lanzados": 15,
+  "paralelo": 4,
+  "segundos_total": 5.071110667002358,
+  "segundos_suma_casos": 18.464229957997304
+}

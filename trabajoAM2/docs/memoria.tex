@@ -1,0 +1,566 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[spanish,es-noshorthands,es-tabla]{babel}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds,shapes.geometric}
+
+\graphicspath{{figuras/}{../resultados/}}
+
+\usepackage{array}
+\newcommand{\code}[1]{\path{#1}}
+\newcommand{\codec}[1]{\texttt{\detokenize{#1}}}
+\makeatletter\g@addto@macro\UrlBreaks{\do\_\do\=\do\,}\makeatother
+\Urlmuskip=0mu plus 1mu
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\vect}[1]{\mathbf{#1}}
+\setlength{\parskip}{0.45em}
+\setlist{itemsep=0.15em}
+\captionsetup{font=small,labelfont=bf,justification=raggedright,singlelinecheck=true}
+\renewcommand{\arraystretch}{1.12}
+
+\title{\textbf{Un integrador Gragg--Bulirsch--Stoer dentro de GMAT}\\[0.4em]
+\large Aplicación a órbitas Molniya\\[0.2em]
+\normalsize Memoria del trabajo}
+\author{PEI2 · Ampliación de Matemáticas I (MUSE, UPM) · Grupo 4}
+\date{17 de diciembre de 2026}
+
+\begin{document}
+
+\begin{abstract}
+Hemos programado un integrador Gragg--Bulirsch--Stoer (GBS) adaptativo en paso y en
+orden, lo hemos metido en GMAT R2026a como plugin de C++ (\code{libGBS.dll}) y lo
+hemos aplicado a órbitas Molniya. Todos los resultados orbitales salen de GMAT:
+Python solo genera los scripts, lanza GMAT, lee lo que escribe y dibuja. El GBS
+reproduce su orden teórico, coincide con un prototipo en Python y da la misma física
+que los integradores de GMAT. Para el mismo error da unas 2,7 veces menos pasos que
+PrinceDormand78, pero en serie necesita 1,6 veces más evaluaciones del modelo de
+fuerzas. Su ventaja es que sus filas se pueden calcular a la vez: en GMAT eso
+queda estimado (camino crítico 2,1 veces más corto que PD78), y lo que sí se mide es
+el paralelismo entre casos (3,5 veces más rápido con 4 procesos). Como problema de
+GMAT diseñamos con el targeter una Molniya para Madrid y calculamos un año de
+servicio con el \code{ContactLocator}. Un servidor MCP y una interfaz web permiten
+lanzar todo esto, también pidiéndolo en lenguaje natural.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+%=====================================================================
+\section{Introducción y objetivos}
+
+Propagar una órbita es resolver el problema de Cauchy
+\[
+  \dot{\vect U} = \vect F(\vect U, t), \qquad \vect U = (\vect r, \vect v),\qquad \vect U(t_0) = \vect U_0 ,
+\]
+donde $\vect F$ es el modelo de fuerzas: dos cuerpos, $J_2$, Sol y Luna o el campo
+completo (JGM-3 $20\times20$ con Sol y Luna). GMAT, la herramienta de la NASA,
+calcula $\vect F$ y deja que un \emph{integrador} decida cómo avanzar. El trabajo
+consiste en escribir ese integrador y meterlo en GMAT.
+
+Objetivos:
+\begin{enumerate}
+  \item Implementar un GBS adaptativo como plugin de GMAT, sin tocar su física.
+  \item Comprobar que funciona: orden, error real y coherencia con un prototipo.
+  \item Compararlo con los integradores de GMAT en error y en esfuerzo
+        computacional, en serie y en paralelo.
+  \item Manejarlo mediante MCP, desde Claude Code y desde una interfaz.
+  \item Resolver con él un problema de GMAT: una Molniya que da servicio a Madrid.
+\end{enumerate}
+
+\paragraph{Por qué la Molniya.} Una Molniya tiene un periodo de medio día sidéreo
+($a \approx 26\,562$~km), excentricidad $e \approx 0{,}74$ e inclinación crítica
+$i = 63{,}4349^\circ$, con la que $J_2$ no gira el perigeo. En el perigeo va unas
+$(1+e)/(1-e) \approx 6{,}7$ veces más deprisa que en el apogeo: un integrador que
+adapta el paso, y además el orden, tiene donde lucirse.
+
+%=====================================================================
+\section{El método}
+
+Resumen de \code{docs/fundamento_teorico.pdf}, donde están las demostraciones.
+
+Con la notación de clase: el GBS es un esquema unipaso, explícito y multimalla para
+avanzar de $\vect U^n$ en $t_n$ a $\vect U^{n+1}$ en $t_{n+1} = t_n + \Delta t$.
+
+\paragraph{Leap-Frog en varias mallas.} La malla $l$ cruza el intervalo con $2N_l$
+subintervalos de tamaño $h_l = \Delta t/(2N_l)$, con $N_l = 1, 2, 3, \dots$ En cada una
+se aplica el Leap-Frog y un filtrado que elimina su solución espuria:
+\[
+  \vect v_0 = \vect U^n,\quad \vect v_1 = \vect U^n + h\vect F^n,\quad
+  \vect v_{j+1} = \vect v_{j-1} + 2h\,\vect F_j,\qquad
+  \vect v^*_l = \tfrac14\left(\vect v_{2N-1} + 2\vect v_{2N} + \vect v_{2N+1}\right).
+\]
+Como $\vect v_{2N+1} = \vect v_{2N-1} + 2h\vect F_{2N}$, el filtrado es también
+$\tfrac12(\vect v_{2N-1} + \vect v_{2N} + h\vect F_{2N})$: es la forma programada,
+que ahorra calcular $\vect v_{2N+1}$.
+
+\paragraph{Extrapolación.} El error de $\vect v^*_l$ solo tiene potencias pares de $h$:
+$\vect U(h) = \vect U_0 + \vect a_1h^2 + \vect a_2h^4 + \dots$ Con $x = h^2$, por las
+$q+1$ mallas pasa un polinomio de grado $q$, y su valor en $x = 0$ aproxima la
+solución exacta (polinomios de Lagrange):
+\[
+  \vect U^{n+1} = \sum_{j} \vect v^*_j\, \ell_j(0), \qquad
+  \ell_j(x) = \prod_{i\neq j} \frac{x - x_i}{x_j - x_i}.
+\]
+Con $q+1$ mallas el esquema es de \textbf{orden $2q+2$} y cuesta $(q+1)(q+3)$
+evaluaciones de $\vect F$. El código evalúa ese polinomio con la recurrencia de
+Neville, que da el mismo valor y, de paso, el resultado con una malla menos; una
+prueba (\code{test_gbs_clase.py}) comprueba que coincide con la fórmula de Lagrange.
+Cada malla añade una fila a esa tabla, por eso hablamos de \emph{filas} y de
+\emph{fila fija}. Las mallas son independientes entre sí: se podrían calcular a la vez.
+
+\paragraph{Control del paso y de las mallas.} El error se estima con la diferencia
+entre el resultado con $q+1$ mallas y con $q$. El paso nuevo es
+$\Delta t\cdot0{,}94\,(0{,}65\,\text{tol}/\text{err})^{1/(2q+1)}$, entre $0{,}2$ y $4$
+veces el anterior, y en cada paso se elige el número de mallas de menor coste por
+unidad de tiempo: más mallas cuanto más rápido cambia la física. Con
+\codec{Prop.FixedRow = 3} se fijan 4 mallas: orden 8, como PrinceDormand78.
+
+\paragraph{Los integradores de GMAT.} \code{PrinceDormand78} (orden 8, 13 etapas) y
+\code{RungeKutta89} (orden 9, 16 etapas) son Runge--Kutta de orden fijo: sus etapas
+van una detrás de otra. Son los dos integradores de referencia de GMAT con los que
+comparamos.
+
+%=====================================================================
+\section{Cómo se mete un integrador en GMAT}
+\label{sec:plugin}
+
+GMAT se amplía con \emph{plugins}: DLL que carga al arrancar y que le ofrecen objetos
+nuevos. Un integrador nuevo necesita cuatro piezas:
+
+\begin{enumerate}
+  \item \textbf{La clase del integrador} (\code{plugin/src/integradores/GBS.cpp}).
+        Hereda de la clase \code{Integrator} de GMAT e implementa \code{Initialize},
+        \code{Step} y \code{RawStep} (un paso), \code{EstimateError},
+        \code{AdaptStep} y \code{Clone}. Para evaluar $\vect F$ llama al modelo de
+        fuerzas que le da GMAT (\code{GetDerivatives}); nunca calcula física propia.
+        Los campos nuevos del script (\code{FixedRow}, \code{FixedStep}) se declaran
+        con la interfaz de parámetros de GMAT.
+  \item \textbf{La fábrica} (\code{GBSFactory.cpp}). Dice a GMAT qué nombres de
+        \codec{Prop.Type} sabe crear (\code{GBS}, \code{RungeKutta89Contado},
+        \code{PrinceDormand78Contado}, \code{Euler}, \code{RK4}...) y crea el objeto cuando un script lo pide.
+  \item \textbf{Las tres funciones que exporta la DLL} (\code{GmatPluginFunctions.cpp}):
+        \code{GetFactoryCount}, \code{GetFactoryPointer} y \code{SetMessageReceiver}.
+        Son las que GMAT busca al cargar un plugin.
+  \item \textbf{La compilación} (\code{plugin/compilar.bat}). Usa las cabeceras de
+        GMAT R2026a (\code{plugin/dependencias/}) y, como GMAT no trae los \code{.lib} para
+        enlazar, los genera a partir de sus DLL (\code{herramientas/generar_libs.py}).
+        CMake y las Build Tools de Visual Studio producen \code{plugin/bin/libGBS.dll}.
+\end{enumerate}
+
+Para usarla basta una línea en el fichero de arranque de GMAT,
+\codec{PLUGIN = .../libGBS} (el lanzador la escribe en un \code{startup.txt} propio
+de cada caso), y en el script \codec{Prop.Type = GBS}. A partir de ahí el GBS es un
+integrador más: lo usan \code{Propagate}, el targeter y el \code{ContactLocator}.
+
+Para medir el esfuerzo, cada integrador cuenta lo que gasta y lo escribe al terminar
+en la consola de GMAT (\code{CONTADOR_INTEGRADOR}): evaluaciones de $\vect F$,
+intentos, pasos aceptados y rechazados, tiempo del integrador, tiempo dentro de
+$\vect F$ y el camino crítico si las filas fuesen en paralelo. Los integradores de
+GMAT se cuentan igual con un envoltorio (\code{Contado.hpp}) que no cambia su
+resultado (comprobado: ficheros idénticos).
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  font=\small, node distance=6mm and 9mm,
+  caja/.style={draw, rounded corners=2pt, align=center, minimum height=9mm, inner sep=4pt, fill=white},
+  ent/.style={caja, fill=blue!6},
+  py/.style={caja, fill=green!7},
+  gm/.style={caja, fill=orange!10},
+  res/.style={caja, fill=gray!10},
+  web/.style={caja, fill=violet!8},
+  fl/.style={-{Stealth[length=2.2mm]}, thick},
+  fd/.style={-{Stealth[length=2.2mm]}, thick, dashed}]
+  \node[ent] (cat) {\code{catalogo.py}\\órbitas, modelos,\\integradores, misiones};
+  \node[ent, below=of cat] (tpl) {\code{plantillas/*.tpl}};
+  \node[py, right=of cat] (lan) {estudios y aplicación,\\MCP, servidor de la interfaz};
+  \node[py, below=of lan] (gen) {\code{generador.py}\\\code{ejecutor.py}};
+  \node[gm, right=of gen] (gmat) {\code{GmatConsole}\\física de GMAT};
+  \node[gm, above=of gmat] (dll) {\code{libGBS.dll}\\GBS y demás};
+  \node[res, right=of gmat] (caso) {\code{resultados/<estudio>/<caso>/}\\script, consola, \code{ReportFile}};
+  \node[py, above=of caso] (lec) {\code{lectura.py}, \code{metricas.py}\\$\rightarrow$ tablas y figuras};
+  \node[web, below=of caso] (gui) {Interfaz web};
+  \node[web, below=of lan] (cc) {Claude Code\\(MCP)};
+  \draw[fl] (cat) -- (lan);
+  \draw[fl] (tpl) -- (gen);
+  \draw[fl] (lan) -- (gen);
+  \draw[fl] (gen) -- (gmat);
+  \draw[fd] (dll) -- node[right, font=\footnotesize]{plugin} (gmat);
+  \draw[fl] (gmat) -- (caso);
+  \draw[fl] (caso) -- (lec);
+  \draw[fl] (caso) -- (gui);
+  \draw[fd] (gui.west) -- node[below, font=\footnotesize]{órdenes} (cc.south east);
+  \draw[fd] (cc) -- (gen);
+\end{tikzpicture}}
+\caption{Camino de un caso: se declara con el catálogo, se escribe el script, GMAT
+lo ejecuta con la DLL cargada y se lee lo que escribe. Las discontinuas son la carga
+del plugin y las órdenes que llegan desde la interfaz o desde Claude Code.}
+\label{fig:flujo}
+\end{figure}
+
+La carpeta entregada tiene este reparto (el detalle de cada fichero está en
+\code{docs/MAPA_CODIGO.md}, y la organización de carpetas se declara en un único
+sitio, \code{conexion_gmat/gbs_gmat/rutas.py}):
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule Carpeta & Qué contiene \\ \midrule
+\code{integradores/} & el GBS en Python (\code{prototipo_python/}) y los estudios que comparan integradores: E1, E2, E3, E7, E8 y serie/paralelo \\
+\code{datos_orbitas/} & los estudios de la órbita (E4, E5, E6) y la aplicación: la Molniya para Madrid (targeter y año de servicio) \\
+\code{conexion_gmat/} & el paquete de Python \code{gbs_gmat}: catálogo, plantillas, lanzador, lectura (sin física) \\
+\code{servidor_mcp/} & el servidor MCP \\
+\code{plugin/} & el integrador en C++, su compilación y las cabeceras de GMAT \\
+\code{gui/} & la interfaz web (\code{interfaz/}) y escenas para la GUI de GMAT \\
+\code{docs/} & esta memoria, las guías, el mapa del código y los cambios \\
+\code{pruebas/} & 95 pruebas sin GMAT y comprobaciones con GMAT \\
+\code{resultados/} & una carpeta por estudio y una por caso \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%=====================================================================
+\section{Validación}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}lXl@{}}
+\toprule Comprobación & Qué asegura & Resultado \\ \midrule
+\code{pytest} (sin GMAT) & lanzador, lectura, estudios y MCP; que Python no contiene física; que el GBS es el de clase; que el código es modular & 95 correctas \\
+\code{comparar_referencia.py} & la DLL da siempre la misma trayectoria & idéntica cifra a cifra \\
+\code{probar_integradores.py} & cada integrador cuenta y los envoltorios no cambian RK89/PD78 & correcto \\
+\code{comparar_cpp_python.py} & la DLL y el prototipo hacen lo mismo & ver texto \\
+\code{prueba_humo.py} & todas las misiones, modelos e integradores & 14 casos correctos \\
+\bottomrule
+\end{tabularx}
+\caption{Pruebas del proyecto.}
+\end{table}
+
+\paragraph{C++ frente a Python.} En un día de órbita circular y otro de una
+elíptica con $e = 0{,}74$, la DLL y el prototipo dan 135/135 y 49/48 pasos y el
+mismo error frente a Kepler ($4{,}4\cdot10^{-5}$ y $2{,}0\cdot10^{-5}$~km frente a
+$4{,}5\cdot10^{-5}$ y $1{,}9\cdot10^{-5}$).
+
+\paragraph{Orden (E2).} Con fila y paso fijos, la pendiente del error frente a $H$
+reproduce el orden $2k+2$:
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule Fila $k$ & 1 & 2 & 3 & 4 & 5 & 6 \\ \midrule
+Orden teórico $2k+2$ & 4 & 6 & 8 & 10 & 12 & 14 \\
+Medido (Molniya, dos cuerpos) & 4,2 & 6,3 & 8,3 & 9,9 & 12,6 & 13,4 \\
+\bottomrule
+\end{tabular}
+\caption{E2: orden medido del GBS dentro de GMAT.}
+\end{table}
+
+\paragraph{Error frente a Kepler (E1).} En 30 días de Molniya en dos cuerpos, a
+tolerancia $10^{-11}$, el error máximo del GBS es $6{,}6\cdot10^{-3}$~km, y el de
+PD78, $3{,}8\cdot10^{-5}$~km. La misma tolerancia no da el mismo error en
+integradores distintos: por eso se comparan a igual error (sección~\ref{sec:gmat}).
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.49\linewidth}\includegraphics[width=\linewidth]{e2_orden/figuras/orden_Molniya.png}\caption{E2: orden en la Molniya.}\end{subfigure}
+\begin{subfigure}{0.49\linewidth}\includegraphics[width=\linewidth]{e7_historia_paso/figuras/paso_frente_TA_completo.png}\caption{E7: paso frente a la anomalía verdadera.}\end{subfigure}
+\caption{El GBS dentro de GMAT: orden medido y tamaño del paso a lo largo de la órbita.}
+\label{fig:validacion}
+\end{figure}
+
+\paragraph{Cómo avanza (E7).} En 2 días de Molniya, el paso del GBS baja a unos 560~s en el perigeo y llega al tope de 2700~s en el
+apogeo (figura~\ref{fig:validacion}b).
+
+%=====================================================================
+\section{GBS frente a los integradores de GMAT}
+\label{sec:gmat}
+
+Escenario único (E8): la Molniya de Madrid (sección~\ref{sec:madrid}), modelo
+completo, 30 días, nuestro GBS (adaptativo y con fila fija) y los dos Runge--Kutta de
+GMAT, a cinco tolerancias. El error real es la
+distancia a una referencia (PD78 a $10^{-13}$ con paso máximo de 60~s); la distancia
+entre dos referencias distintas, $5{,}7\cdot10^{-5}$~km, marca el límite: por debajo
+de $2\cdot10^{-4}$~km no se distingue nada. El tiempo es la mediana de 3 ejecuciones.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\linewidth]{e8_comparativa/figuras/error_frente_evaluaciones.png}
+\caption{E8: error real frente a evaluaciones de $\vect F$. Cada punto es una tolerancia.}
+\label{fig:e8}
+\end{figure}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule Integrador & Pasos & Evaluaciones & Tiempo [s] & Camino crítico \\ \midrule
+GBS adaptativo & 3\,075 & 210\,821 & 1,99 & 61\,763 \\
+GBS fila fija $k=3$ (orden 8) & 8\,575 & 242\,021 & 2,24 & 90\,758 \\
+PrinceDormand78 & 8\,270 & 129\,866 & 1,13 & -- \\
+RungeKutta89 & 8\,819 & 168\,169 & 1,68 & -- \\
+\bottomrule
+\end{tabular}
+\caption{Coste para un error de 1~m ($10^{-3}$~km), interpolado en cada curva
+(\codec{resultados/e8_comparativa/tabla.md}).}
+\label{tab:e8}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule Integrador ($10^{-11}$) & Pasos & Evaluaciones & Evals/intento & Orden medio & Error [km] \\ \midrule
+GBS adaptativo & 2\,849 & 188\,509 & 56,5 & $\approx$13 & $2{,}0\cdot10^{-2}$ \\
+GBS fila fija $k=3$ & 12\,767 & 306\,408 & 24,0 & 8 & $<2\cdot10^{-4}$ \\
+PrinceDormand78 & 12\,205 & 167\,882 & 13,0 & 8 & $<2\cdot10^{-4}$ \\
+RungeKutta89 & 9\,520 & 174\,880 & 16,0 & 9 & $4{,}7\cdot10^{-4}$ \\
+\bottomrule
+\end{tabular}
+\caption{A la misma tolerancia ($10^{-11}$) los errores son muy distintos, así que esta
+tabla no sirve para comparar costes (para eso, la tabla~\ref{tab:e8}). Sirve para ver
+cómo trabaja cada uno. El orden medio del GBS se estima con las evaluaciones por
+intento: una fila $k$ cuesta $(k+1)(k+3)$.}
+\label{tab:e8tol}
+\end{table}
+
+\paragraph{En qué es mejor el GBS.} En pasos: para 1~m de error da 3075, frente a
+8270 de PD78 y 8819 de RK89, unas 2,7 y 2,9 veces menos.
+
+\paragraph{En qué no.} En coste en serie: para 1~m de error PD78 necesita 1,6 veces
+menos evaluaciones y menos tiempo. Con el mismo orden (8), cada intento del GBS de 4
+filas cuesta 24 evaluaciones y uno de PD78, 13: es el precio de extrapolar.
+
+\paragraph{Fila fija frente a adaptativo.} Con fila fija el GBS solo cambia el paso.
+Adaptativo sube a orden $\approx13$: cada paso es más caro, pero para el mismo error
+da 2,8 veces menos pasos y gasta un 13\,\% menos de evaluaciones. A la misma tolerancia, en
+cambio, el de fila fija tiene mucho menos error: su estimación del error (la columna
+anterior) exagera más con pasos cortos, y va sobrado. Por eso solo se compara a igual
+error.
+
+\paragraph{Tiempo y evaluaciones.} Con el modelo completo, el 99\,\% del tiempo del
+integrador está dentro de $\vect F$, y cada evaluación cuesta lo mismo en todos los
+integradores (9--10~$\mu$s). El tiempo y las evaluaciones dan el mismo orden.
+
+%=====================================================================
+\section{Esfuerzo computacional en serie y en paralelo}
+\label{sec:paralelo}
+
+El esfuerzo se mide con los contadores de la DLL (evaluaciones, pasos, tiempo del
+integrador y dentro de $\vect F$) y con el tiempo de reloj de GMAT. Hay dos formas de
+paralelizar:
+
+\paragraph{Entre casos (medido).} Cada caso es un \code{GmatConsole} independiente,
+así que varios pueden correr a la vez. El lote de 8 Molniyas que solo cambian de
+plano (modelo completo, 30 días):
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule Procesos & Tiempo total [s] & Aceleración & Eficiencia & Tiempo por caso [s] \\ \midrule
+1 & 14,1 & 1,00 & 100\,\% & 1,75 \\
+2 & 7,2 & 1,96 & 98\,\% & 1,78 \\
+4 & 4,0 & 3,50 & 87\,\% & 1,99 \\
+\bottomrule
+\end{tabular}
+\caption{Mediana de 3 repeticiones; resultados idénticos en todas.}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\linewidth]{serie_paralelo_procesos/figuras/reparto.png}
+\caption{Cada caso en el tiempo, con 1, 2 y 4 procesos.}
+\end{figure}
+
+Con 4 procesos no se llega a 4 porque cada caso tarda un 14\,\% más al competir por
+los 4 núcleos. Esto vale para cualquier integrador: reparte casos enteros.
+
+\paragraph{Dentro del paso (estimado).} Las etapas de un Runge--Kutta van una detrás
+de otra; las filas del GBS son independientes. La DLL cuenta el camino crítico: las
+evaluaciones que quedarían seguidas con una fila por procesador. Para 1~m de error,
+el GBS tendría 61\,763 frente a las 129\,866 de PD78 (tabla~\ref{tab:e8}): 2,1 veces
+menos. Dentro de GMAT no lo hemos paralelizado: el integrador recibe un único modelo
+de fuerzas (\code{physicalModel}) con un único vector de derivadas, y CSPICE, que da
+las posiciones del Sol y la Luna, no es seguro con varios hilos. Haría falta una copia
+del modelo por hilo y serializar las llamadas a CSPICE, lo que se sale del alcance.
+En el prototipo de Python (LEO, dos cuerpos, coste de $\vect F$ simulado), repartiendo
+las filas entre procesos se obtiene la misma trayectoria bit a bit; compensa a partir
+de unos 50~$\mu$s por evaluación y con 1~ms es 2,96 veces más rápido. En GMAT una
+evaluación cuesta unos 10~$\mu$s, así que habría que repartir con hilos, mucho más
+baratos que los procesos.
+
+%=====================================================================
+\section{La física que GMAT calcula con el GBS}
+
+\begin{itemize}
+  \item \textbf{Inclinación crítica (E4, 180 días, $J_2$).} La $\dot\omega$ medida
+        sigue a la teórica $\tfrac34 nJ_2(R/p)^2(4-5\sin^2 i)$ (1--2\,\%) y se anula en
+        $63{,}43^\circ$.
+  \item \textbf{Sol y Luna (E5, 2 años).} El perigeo depende del RAAN inicial: con
+        $270^\circ$ sube (de 528 a 860~km); con $180^\circ$ baja hasta la superficie
+        hacia el día 570 (el modelo no tiene atmósfera). GBS y PD78 coinciden en
+        $1{,}5\cdot10^{-4}$~km.
+  \item \textbf{Deriva del apogeo (E6).} Con el semieje kepleriano el apogeo deriva
+        $-1{,}42^\circ$ por vuelta.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.49\linewidth}\includegraphics[width=\linewidth]{e4_inclinacion_critica/figuras/aop_frente_inclinacion.png}\caption{E4: $\dot\omega$ frente a $i$.}\end{subfigure}
+\begin{subfigure}{0.49\linewidth}\includegraphics[width=\linewidth]{e5_lunisolar/figuras/altura_perigeo.png}\caption{E5: altura del perigeo, 2 años.}\end{subfigure}
+\caption{Inclinación crítica y efecto del Sol y la Luna.}
+\end{figure}
+
+%=====================================================================
+\section{Problema de GMAT: una Molniya para Madrid}
+\label{sec:madrid}
+
+\begin{enumerate}
+  \item \textbf{Diseño.} Se parte de la Molniya con RAAN $270^\circ$, que no pierde
+        perigeo (E5). El targeter de GMAT, propagando con el GBS, busca el semieje con
+        el que el apogeo vuelve a la misma longitud 20 vueltas después: converge en 5
+        iteraciones a $a = 26\,420{,}568$~km, 141~km por debajo del kepleriano y a
+        2,4~km de lo que se estimaba con E6. El apogeo queda en $63{,}46^\circ$~N,
+        $10{,}46^\circ$~W.
+  \item \textbf{Un año de servicio} con el modelo completo. El \code{ContactLocator}
+        de GMAT da las ventanas en que Madrid ve el satélite por encima de $10^\circ$.
+\end{enumerate}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule Variante & Ventanas & h/día (media) & Dif. ventanas [s] & GMAT, un año [s] \\ \midrule
+GBS $10^{-11}$ & 476 & 12,70 & 1,2 & 21,0 \\
+PD78 $10^{-11}$ & 476 & 12,70 & referencia & 21,5 \\
+GBS $10^{-9}$ & 475 & 12,68 & 77 & 18,6 \\
+PD78 $10^{-9}$ & 476 & 12,70 & 0,3 & 16,9 \\
+\bottomrule
+\end{tabular}
+\caption{Un año de servicio. Diferencia de ventanas: mediana frente a PD78 a
+$10^{-11}$. Tiempo: mediana de 3 ejecuciones con el \texttt{ContactLocator}.}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.49\linewidth}\includegraphics[width=\linewidth]{aplicacion/figuras/horas_visibles.png}\caption{Horas visibles por día.}\end{subfigure}
+\begin{subfigure}{0.49\linewidth}\includegraphics[width=\linewidth]{aplicacion/figuras/longitud_apogeo.png}\caption{Longitud del apogeo europeo.}\end{subfigure}
+\caption{Un año de servicio a Madrid.}
+\end{figure}
+
+Madrid tiene de 10,9 a 17,9 horas diarias, 12,7 de media. El targeter fija la
+longitud del apogeo a 10 días; en un año, sin maniobras, se desplaza de
+$-10{,}5^\circ$ a $+110^\circ$~E (resonancia de 12~h con los armónicos, Sol y Luna),
+así que habría que mantener la órbita con maniobras, que no hemos hecho.
+
+A $10^{-11}$ el GBS da las mismas ventanas que PD78 con 1,2~s de diferencia. A igual
+resultado PD78 sigue siendo más barato: a $10^{-9}$ ya da las ventanas con 0,3~s de
+diferencia y tarda 16,9~s, frente a los 21,0~s del GBS a $10^{-11}$ (el GBS a $10^{-9}$
+se separa 77~s).
+
+\paragraph{Por qué una Molniya.} Un geoestacionario sobre la longitud de Madrid le
+daría servicio las 24 horas, pero a $43{,}3^\circ$ de elevación. La Molniya, en los
+dos primeros días, da 11,1~h/día pero llega a $85{,}6^\circ$, casi en el cenit (vista 5
+de la interfaz, con los estados de GMAT), lo que interesa a terminales móviles y en ciudad, y cubre el Ártico, que un geoestacionario no ve por encima de unos
+$81^\circ$ de latitud. Una sola Molniya da medio día de servicio; con varias en la
+misma traza, desfasadas, se cubre el día entero, que es como se usaban.
+
+%=====================================================================
+\section{MCP e interfaz}
+
+\paragraph{Servidor MCP.} \code{servidor_mcp/servidor_gmat.py} pone \code{gbs_gmat} al
+alcance de Claude Code (se registra en \code{.mcp.json}). Herramientas:
+\codec{estado} (instalación), \codec{catalogo}, \codec{propagar} (un caso: órbita,
+modelo, integrador, tolerancia, días, misión), \codec{ejecutar_script} (cualquier
+script de GMAT con la DLL), \codec{leer_fichero}, \codec{compilar_plugin} y
+\codec{resultados_estudio}. Con él se hicieron comprobaciones (mismo resultado que la
+prueba de humo), experimentos (quitar el límite de paso no abarata el GBS) y toda la
+aplicación de Madrid.
+
+\paragraph{Interfaz.} \code{gui/interfaz/} es una página web servida por
+\code{servir.py}. Tiene cuatro vistas, una por conclusión: el GBS y PD78 sobre la
+Molniya con sus pasos, la comparación de E8, el lote de procesos (que se puede
+relanzar) y Madrid en vista desde el satélite. Una quinta vista justifica la órbita
+con la misma Molniya: frente a un geoestacionario sobre Madrid (11,1 frente a 24~h/día,
+pero a $85{,}6^\circ$ de elevación máxima frente a $43{,}3^\circ$), y su cobertura del
+Ártico (pasa el 62\,\% del tiempo sobre $50^\circ$~N). Ese análisis es geométrico
+(Tierra esférica) sobre los estados de GMAT. En las vistas 3D se puede cambiar entre
+ejes inerciales (ECI) y fijos a la Tierra (ECEF).
+
+Los botones lanzan GMAT a través de
+\code{gbs_gmat}, solo con casos del catálogo. Una caja permite pedir una misión en
+lenguaje natural: el servidor la pasa a Claude Code (\codec{claude -p}) con
+\emph{solo} las herramientas \codec{propagar} y \codec{catalogo} del MCP, sin
+terminal ni edición de ficheros, y la interfaz dibuja lo que GMAT calcula. La interfaz
+no integra nada: dibuja las filas de GMAT.
+
+\paragraph{En la propia GUI de GMAT.} \code{gui/gbs_en_gmat.script} abre la
+Molniya de Madrid en \code{GMAT.exe} con tres integradores: nuestro GBS,
+PrinceDormand78 y un Euler de paso fijo del mismo plugin. GBS y PD78 dibujan la misma
+órbita y Euler se va. Al terminar, GMAT escribe en su ventana de mensajes la distancia
+entre ellos: tras 2 días, el GBS y PD78 acaban a 10~cm (ambos a $10^{-11}$, con el paso
+limitado a 300~s para dibujar) y Euler, con paso de 30~s, a 133\,000~km.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.49\linewidth}\includegraphics[width=\linewidth]{interfaz/demo_gmat.png}\caption{Frente a GMAT.}\end{subfigure}
+\begin{subfigure}{0.49\linewidth}\includegraphics[width=\linewidth]{interfaz/demo_madrid.png}\caption{Madrid desde el satélite.}\end{subfigure}
+\caption{Dos vistas de la interfaz.}
+\end{figure}
+
+%=====================================================================
+\section{Conclusiones}
+
+\begin{itemize}
+  \item El GBS funciona dentro de GMAT como un integrador más
+        (\codec{Prop.Type = GBS}): reproduce su orden $2k+2$, coincide con el
+        prototipo y lo usan el targeter y el \code{ContactLocator}.
+  \item Da la misma física que los integradores de GMAT y, para el mismo error, unas
+        2,7 veces menos pasos que PD78.
+  \item En serie no es el más barato: para el mismo error, PD78 necesita 1,6 veces
+        menos evaluaciones. Subir de orden sí le compensa frente a su versión de orden
+        fijo.
+  \item Su ventaja es estructural: las filas se pueden calcular a la vez. En GMAT
+        está estimada (camino crítico 2,1 veces más corto que PD78); lo medido es el
+        paralelismo entre casos: 3,5 veces más rápido con 4 procesos.
+  \item Con él se resuelve un problema de GMAT completo: el diseño de una Molniya
+        para Madrid y un año de servicio, con el mismo resultado que PD78 (que también
+        aquí, a igual resultado, es algo más barato).
+\end{itemize}
+
+%=====================================================================
+\section{Reproducibilidad}
+
+\begin{itemize}
+  \item GMAT R2026a instalado aparte. Cada ordenador pone su carpeta \code{bin} en
+        \code{configuracion.local.json}, que no se comparte. La DLL se compila con
+        \code{plugin\compilar.bat}.
+  \item Comprobaciones, en este orden: \code{pytest}, \code{comparar_referencia.py},
+        \code{probar_integradores.py}, \code{comparar_cpp_python.py},
+        \code{prueba_humo.py} (\code{LEEME.md}).
+  \item Entre ordenadores cambian unos pocos pasos con $J_2$ y el modelo completo. Cada
+        tabla compara casos de un mismo ordenador. E1--E8, serie/paralelo y los tiempos
+        de la aplicación son del ordenador~1; las ventanas de la aplicación, del
+        ordenador~2. La huella de la DLL de cada caso está en su \code{caso.json}.
+  \item Los tiempos son medianas de 3 ejecuciones, un caso cada vez y sin usar el
+        ordenador.
+  \item La DLL entregada se recompiló al ordenar el código del GBS con la notación de
+        clase, así que su huella no coincide con la de los \code{caso.json}. Da los
+        mismos resultados byte a byte que la usada en los estudios
+        (\code{pruebas/comparar_dll.py}: 14 casos, ReportFile y contadores idénticos).
+\end{itemize}
+
+\end{document}

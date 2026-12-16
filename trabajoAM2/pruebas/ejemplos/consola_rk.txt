@@ -1,0 +1,1 @@
+CONTADOR_INTEGRADOR tipo=RungeKutta89Contado tramo=1 evals=3648 intentos=228 aceptados=228 rechazados=0 t_integrador_s=0.007054 t_campo_s=nd

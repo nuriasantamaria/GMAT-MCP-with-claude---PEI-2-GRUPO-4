@@ -1,0 +1,8 @@
+{
+  "estudio": "serie_paralelo_gmat",
+  "casos": 12,
+  "lanzados": 12,
+  "paralelo": 4,
+  "segundos_total": 5.3682514159991115,
+  "segundos_suma_casos": 18.751257627005543
+}

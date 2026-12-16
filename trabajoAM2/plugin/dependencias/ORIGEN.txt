@@ -1,0 +1,13 @@
+Cabeceras necesarias para compilar libGBS.dll (.hpp/.h, mas ArrayTemplate.cpp y
+TableTemplate.cpp, que son plantillas de C++ que las propias cabeceras incluyen).
+
+GMAT-R2026a/  Cabeceras de src/base y src/gmatutil del codigo fuente oficial de GMAT R2026a,
+              la misma version que el GMAT instalado (configuracion.json, gmat_version).
+              Origen: repositorio git de SourceForge, https://git.code.sf.net/p/gmat/git,
+              etiqueta R2026a (commit 47f1a6eb, 26 de marzo de 2026). Licencia Apache 2.0:
+              ver License.txt. compilar.bat usa dependencias/GMAT-<gmat_version>.
+GMAT-R2025a/  Cabeceras de R2025a con las que se compilo la DLL antigua. Ya no se usan;
+              pendiente de borrar cuando se confirme la limpieza.
+cspice/       Cabeceras de CSPICE N0067 para Windows 64 bits (NASA/JPL NAIF,
+              https://naif.jpl.nasa.gov/pub/naif/misc/toolkit_N0067/C/PC_Windows_VisualC_64bit/packages/cspice.zip).
+              GMAT las pide porque SolarSystem y CelestialBody incluyen SpiceUsr.h.

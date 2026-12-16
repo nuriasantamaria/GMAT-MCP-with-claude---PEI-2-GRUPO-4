@@ -1,0 +1,11 @@
+Create Spacecraft Sat;
+Sat.DateFormat = UTCGregorian;
+Sat.Epoch = '$epoca';
+Sat.CoordinateSystem = EarthMJ2000Eq;
+Sat.DisplayStateType = Keplerian;
+Sat.SMA = $sma;
+Sat.ECC = $ecc;
+Sat.INC = $inc;
+Sat.RAAN = $raan;
+Sat.AOP = $aop;
+Sat.TA = $ta;

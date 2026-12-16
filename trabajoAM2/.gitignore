@@ -1,0 +1,16 @@
+# Ajustes propios de cada ordenador (carpeta bin de GMAT)
+configuracion.local.json
+# Intermedios de compilacion (con rutas absolutas): se regeneran con compilar.bat
+plugin/build/
+# Resultados de los estudios: se regeneran ejecutando cada estudio
+resultados/*/*/
+# Restos de LaTeX
+docs/*.aux
+docs/*.log
+docs/*.toc
+docs/*.out
+__pycache__/
+pruebas/referencia/salida/
+pruebas/salida_integradores/
+pruebas/salida_cpp_python/
+gui/salida/

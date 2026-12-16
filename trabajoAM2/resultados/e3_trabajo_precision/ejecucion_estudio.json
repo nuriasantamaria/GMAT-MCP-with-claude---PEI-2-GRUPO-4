@@ -1,0 +1,8 @@
+{
+  "estudio": "e3_trabajo_precision",
+  "casos": 79,
+  "lanzados": 79,
+  "paralelo": 1,
+  "segundos_total": 135.31496687499748,
+  "segundos_suma_casos": 134.19346687999496
+}

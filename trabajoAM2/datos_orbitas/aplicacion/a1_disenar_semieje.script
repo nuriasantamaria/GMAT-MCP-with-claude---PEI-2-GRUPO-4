@@ -1,0 +1,87 @@
+%  APLICACION, paso 1: semieje con el que la traza de la Molniya no deriva.
+%  Generado por datos_orbitas/aplicacion/preparar.py; no editar a mano.
+%
+%  Con el semieje kepleriano de medio dia sidereo (26561.76 km) el apogeo
+%  deriva ~1.4 grados hacia el oeste en cada vuelta (E6): con J2 el periodo
+%  real es mas largo. El targeter de GMAT cambia el semieje inicial hasta que
+%  el apogeo vuelve a la misma longitud 20 vueltas (unos 10 dias) despues.
+%  Modelo completo y nuestro GBS a 1e-11.
+
+Create Spacecraft Sat;
+Sat.DateFormat = UTCGregorian;
+Sat.Epoch = '01 Jan 2000 12:00:00.000';
+Sat.CoordinateSystem = EarthMJ2000Eq;
+Sat.DisplayStateType = Keplerian;
+Sat.SMA = 26561.760000;
+Sat.ECC = 0.74;
+Sat.INC = 63.4349;
+Sat.RAAN = 270.0;
+Sat.AOP = 270.0;
+Sat.TA = 0.0;
+
+Create GroundStation Madrid;
+Madrid.CentralBody = Earth;
+Madrid.StateType = Spherical;
+Madrid.HorizonReference = Ellipsoid;
+Madrid.Location1 = 40.4168;      % latitud (grados N)
+Madrid.Location2 = 356.2962;     % longitud (grados E) = -3.7038
+Madrid.Location3 = 0.667;        % altitud (km)
+Madrid.MinimumElevationAngle = 10;
+
+%  Modelo completo: JGM3 20x20 + Sol + Luna
+Create ForceModel FM;
+FM.CentralBody = Earth;
+FM.PrimaryBodies = {Earth};
+FM.GravityField.Earth.Degree = 20;
+FM.GravityField.Earth.Order = 20;
+FM.GravityField.Earth.PotentialFile = 'JGM3.cof';
+FM.PointMasses = {Sun, Luna};
+FM.Drag = None;
+FM.SRP = Off;
+FM.ErrorControl = RSSStep;
+
+Create Propagator Prop;
+Prop.Type = GBS;
+Prop.FM = FM;
+Prop.InitialStepSize = 60;
+Prop.Accuracy = 1e-11;
+Prop.MinStep = 0.001;
+Prop.MaxStep = 2700;
+Prop.MaxStepAttempts = 50;
+Prop.StopIfAccuracyIsViolated = false;
+
+Create DifferentialCorrector DC;
+DC.ShowProgress = true;
+DC.ReportStyle = Normal;
+DC.ReportFile = 'targeter.txt';
+DC.MaximumIterations = 25;
+DC.DerivativeMethod = ForwardDifference;
+DC.Algorithm = NewtonRaphson;
+
+Create Variable sma_v sma_sol lon0 lat0 lon_f deriva
+Create ReportFile Diseno;
+Diseno.Filename = 'diseno.txt';
+Diseno.WriteHeaders = true;
+Diseno.Precision = 16;
+
+BeginMissionSequence;
+Target DC {SolveMode = Solve, ExitMode = SaveAndContinue};
+   Vary DC(sma_v = 26561.76, {Perturbation = 0.01, Lower = 26300, Upper = 26800, MaxStep = 50});
+   Sat.SMA = sma_v;
+   sma_sol = sma_v;
+   Propagate Prop(Sat) {Sat.Apoapsis};
+   lon0 = Sat.Earth.Longitude;
+   lat0 = Sat.Earth.Latitude;
+   Propagate Prop(Sat) {Sat.ElapsedDays = 9.9};
+   Propagate Prop(Sat) {Sat.Apoapsis};
+   lon_f = Sat.Earth.Longitude;
+   deriva = lon_f - lon0;
+   If deriva > 180;
+      deriva = deriva - 360;
+   EndIf;
+   If deriva < -180;
+      deriva = deriva + 360;
+   EndIf;
+   Achieve DC(deriva = 0, {Tolerance = 0.001});
+EndTarget;
+Report Diseno sma_sol lon0 lat0 lon_f deriva;

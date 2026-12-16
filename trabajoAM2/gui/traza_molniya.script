@@ -1,0 +1,65 @@
+%  Traza sobre el suelo de la Molniya (a = 26561.76 km, e = 0.74,
+%  i = 63.4349, AOP = 270) durante 2 dias, con Madrid como estacion.
+%  Con AOP = 270 el apogeo cae en el hemisferio norte (latitud ~63 N) y,
+%  como el periodo es medio dia sidereo, se repite sobre las mismas dos
+%  longitudes cada dia: el satelite pasa ~8 h de cada 12 muy alto sobre el
+%  hemisferio norte.
+%  Se abre en la GUI de GMAT con:  python gui\abrir_gui.py gui\traza_molniya.script
+
+Create Spacecraft Sat;
+Sat.DateFormat = UTCGregorian;
+Sat.Epoch = '01 Jan 2000 12:00:00.000';
+Sat.CoordinateSystem = EarthMJ2000Eq;
+Sat.DisplayStateType = Keplerian;
+Sat.SMA = 26561.76;
+Sat.ECC = 0.74;
+Sat.INC = 63.4349;
+Sat.RAAN = 0;
+Sat.AOP = 270;
+Sat.TA = 0;
+
+Create GroundStation Madrid;
+Madrid.CentralBody = Earth;
+Madrid.StateType = Spherical;
+Madrid.HorizonReference = Ellipsoid;
+Madrid.Location1 = 40.4168;      % latitud (grados N)
+Madrid.Location2 = 356.2962;     % longitud (grados E): -3.7038
+Madrid.Location3 = 0.667;        % altitud (km)
+Madrid.MinimumElevationAngle = 10;
+
+Create ForceModel FM;
+FM.CentralBody = Earth;
+FM.PrimaryBodies = {Earth};
+FM.GravityField.Earth.Degree = 2;
+FM.GravityField.Earth.Order = 0;
+FM.GravityField.Earth.PotentialFile = 'JGM3.cof';
+FM.Drag = None;
+FM.SRP = Off;
+FM.ErrorControl = RSSStep;
+
+Create Propagator Prop;
+Prop.Type = GBS;
+Prop.FM = FM;
+Prop.InitialStepSize = 60;
+Prop.Accuracy = 1e-11;
+Prop.MinStep = 0.001;
+Prop.MaxStep = 300;              % solo para que el dibujo salga suave
+Prop.MaxStepAttempts = 50;
+
+Create GroundTrackPlot Traza;
+Traza.Add = {Sat, Madrid};
+Traza.CentralBody = Earth;
+Traza.DataCollectFrequency = 1;
+Traza.UpdatePlotFrequency = 50;
+Traza.NumPointsToRedraw = 0;
+Traza.ShowPlot = true;
+
+Create OrbitView Vista3D;
+Vista3D.Add = {Sat, Earth};
+Vista3D.CoordinateSystem = EarthMJ2000Eq;
+Vista3D.ViewPointReference = Earth;
+Vista3D.ViewPointVector = [120000 -60000 30000];
+Vista3D.ViewDirection = Earth;
+
+BeginMissionSequence;
+Propagate Prop(Sat) {Sat.ElapsedDays = 2};

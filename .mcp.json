@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "gmat": {
+      "command": "python",
+      "args": ["trabajoAM2/servidor_mcp/servidor_gmat.py"]
+    }
+  }
+}

@@ -1,0 +1,55 @@
+%  (Fase anterior del trabajo, constelacion LEO.) Traza sobre el suelo de un
+%  satelite a 550 km e i = 50 durante 1 dia, con Madrid como estacion.
+%  Se abre en la GUI de GMAT con:  python gui\abrir_gui.py gui\traza_madrid_leo.script
+
+Create Spacecraft Sat_P1_S1;
+Sat_P1_S1.DateFormat = UTCGregorian;
+Sat_P1_S1.Epoch = '01 Jan 2000 12:00:00.000';
+Sat_P1_S1.CoordinateSystem = EarthMJ2000Eq;
+Sat_P1_S1.DisplayStateType = Keplerian;
+Sat_P1_S1.SMA = 6928.1363;
+Sat_P1_S1.ECC = 0;
+Sat_P1_S1.INC = 50;
+Sat_P1_S1.RAAN = 0;
+Sat_P1_S1.AOP = 0;
+Sat_P1_S1.TA = 0;
+
+Create GroundStation Madrid;
+Madrid.CentralBody = Earth;
+Madrid.StateType = Spherical;
+Madrid.HorizonReference = Ellipsoid;
+Madrid.Location1 = 40.4168;
+Madrid.Location2 = 356.2962;
+Madrid.Location3 = 0.667;
+Madrid.MinimumElevationAngle = 10;
+
+Create ForceModel FM;
+FM.CentralBody = Earth;
+FM.PrimaryBodies = {Earth};
+FM.GravityField.Earth.Degree = 20;
+FM.GravityField.Earth.Order = 20;
+FM.GravityField.Earth.PotentialFile = 'JGM3.cof';
+FM.PointMasses = {Sun, Luna};
+FM.Drag = None;
+FM.SRP = Off;
+FM.ErrorControl = RSSStep;
+
+Create Propagator Prop;
+Prop.Type = GBS;
+Prop.FM = FM;
+Prop.InitialStepSize = 60;
+Prop.Accuracy = 1e-11;
+Prop.MinStep = 0.001;
+Prop.MaxStep = 60;               % solo para dibujar
+Prop.MaxStepAttempts = 50;
+
+Create GroundTrackPlot Traza;
+Traza.Add = {Sat_P1_S1, Madrid};
+Traza.CentralBody = Earth;
+Traza.DataCollectFrequency = 1;
+Traza.UpdatePlotFrequency = 50;
+Traza.NumPointsToRedraw = 0;
+Traza.ShowPlot = true;
+
+BeginMissionSequence;
+Propagate Prop(Sat_P1_S1) {Sat_P1_S1.ElapsedDays = 1};

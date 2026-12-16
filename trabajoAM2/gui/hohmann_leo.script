@@ -1,0 +1,84 @@
+%  (Fase anterior del trabajo, constelacion LEO.) Hohmann 200 km -> 550 km
+%  con el targeter de GMAT (DifferentialCorrector) y nuestro GBS, dos cuerpos.
+%  Resultado validado: TOI = 100.2152 m/s, GOI = 98.9250 m/s, 46.0244 min,
+%  igual que la formula de Hohmann dentro de la tolerancia del targeter.
+%  Se abre en la GUI de GMAT con:  python gui\abrir_gui.py gui\hohmann_leo.script
+
+Create Spacecraft Sat;
+Sat.DateFormat = UTCGregorian;
+Sat.Epoch = '01 Jan 2000 12:00:00.000';
+Sat.CoordinateSystem = EarthMJ2000Eq;
+Sat.DisplayStateType = Keplerian;
+Sat.SMA = 6578.1363;        % 200 km de altitud
+Sat.ECC = 0;
+Sat.INC = 50;
+Sat.RAAN = 0;
+Sat.AOP = 0;
+Sat.TA = 0;
+
+Create ForceModel FM;
+FM.CentralBody = Earth;
+FM.PointMasses = {Earth};
+FM.Drag = None;
+FM.SRP = Off;
+FM.ErrorControl = RSSStep;
+
+Create Propagator Prop;
+Prop.Type = GBS;
+Prop.FM = FM;
+Prop.InitialStepSize = 60;
+Prop.Accuracy = 1e-11;
+Prop.MinStep = 0.001;
+Prop.MaxStep = 60;          % 60 s para que el dibujo salga suave
+Prop.MaxStepAttempts = 50;
+
+Create ImpulsiveBurn TOI;   % impulso de transferencia (perigeo)
+TOI.CoordinateSystem = Local;
+TOI.Origin = Earth;
+TOI.Axes = VNB;
+
+Create ImpulsiveBurn GOI;   % impulso de circularizacion (apogeo)
+GOI.CoordinateSystem = Local;
+GOI.Origin = Earth;
+GOI.Axes = VNB;
+
+Create DifferentialCorrector DC;
+DC.ShowProgress = true;
+DC.MaximumIterations = 25;
+
+Create Variable t0 t_transf;
+
+Create ReportFile Informe;
+Informe.Filename = 'hohmann_informe.txt';
+Informe.WriteHeaders = true;
+Informe.Precision = 10;
+
+Create OrbitView Vista;
+Vista.Add = {Sat, Earth};
+Vista.CoordinateSystem = EarthMJ2000Eq;
+Vista.ViewPointVector = [0 0 30000];
+Vista.ViewDirection = Earth;
+Vista.ViewUpAxis = Y;
+
+Create XYPlot Altura;
+Altura.XVariable = Sat.A1ModJulian;
+Altura.YVariables = {Sat.Earth.Altitude};
+
+BeginMissionSequence;
+Propagate Prop(Sat) {Sat.ElapsedSecs = 2000};
+t0 = Sat.A1ModJulian;
+
+Target DC {SolveMode = Solve, ExitMode = DiscardAndContinue};
+   Vary DC(TOI.Element1 = 0.1, {Perturbation = 1e-5, Lower = 0, Upper = 1, MaxStep = 0.2});
+   Maneuver TOI(Sat);
+   Propagate Prop(Sat) {Sat.Apoapsis};
+   Achieve DC(Sat.Earth.RMAG = 6928.1363, {Tolerance = 0.1});
+   t_transf = (Sat.A1ModJulian - t0) * 1440;
+   Vary DC(GOI.Element1 = 0.1, {Perturbation = 1e-5, Lower = 0, Upper = 1, MaxStep = 0.2});
+   Maneuver GOI(Sat);
+   Achieve DC(Sat.Earth.SMA = 6928.1363, {Tolerance = 0.1});
+EndTarget;
+
+Report Informe TOI.Element1 GOI.Element1 t_transf Sat.Earth.SMA Sat.Earth.ECC;
+Propagate Prop(Sat) {Sat.ElapsedSecs = 11472};
+Report Informe TOI.Element1 GOI.Element1 t_transf Sat.Earth.SMA Sat.Earth.ECC;

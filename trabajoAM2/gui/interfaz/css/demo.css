@@ -1,0 +1,66 @@
+/* Interfaz de la demo: lo que cambia respecto a estilo.css. */
+.menu-lista .ico { font-family: var(--mono); font-size: 12px; color: var(--gris-2); }
+.menu-lista button.activo .ico { color: var(--azul); }
+
+/* Petición en lenguaje natural, arriba en el centro */
+.pedir { position: absolute; top: 14px; left: 24px; width: min(620px, calc(100% - 340px));
+  display: flex; gap: 6px; z-index: 6; background: var(--vidrio); border: 1px solid var(--borde);
+  border-radius: 10px; padding: 5px; backdrop-filter: blur(8px); }
+.pedir input { flex: 1; background: none; border: 0; outline: none; padding: 6px 10px; color: var(--texto); }
+.pedir input::placeholder { color: var(--gris-2); }
+.pedir-estado { position: absolute; top: 62px; left: 24px; width: min(620px, calc(100% - 340px));
+  z-index: 6; background: var(--vidrio); border: 1px solid var(--borde); border-radius: 10px;
+  padding: 10px 14px; backdrop-filter: blur(8px); font-size: 12px; line-height: 1.55; max-height: 40%; overflow-y: auto; }
+.pedir-estado .paso { font-family: var(--mono); font-size: 11px; color: var(--cian); }
+.pedir-estado .resp { color: var(--texto); margin-top: 6px; }
+.pedir-estado .err { color: var(--rojo); }
+.pedir-estado .cerrar { float: right; background: none; border: 0; color: var(--gris); cursor: pointer; font-size: 16px; }
+
+/* Pestañas de cámara a la derecha (el centro es para la petición) */
+.pestanas { left: auto; right: 14px; transform: none; }
+
+/* Láminas: vistas sin 3D */
+.lamina { position: absolute; inset: 0; z-index: 4; padding: 76px 32px 28px; overflow-y: auto;
+  background: radial-gradient(ellipse at 50% 30%, #0a1426 0%, var(--fondo) 75%); }
+.lamina h2 { margin: 0 0 4px; font-size: 18px; font-weight: 500; }
+.lamina .sub { color: var(--gris); margin: 0 0 18px; }
+.lamina .fila { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+.lamina svg { display: block; }
+.lamina table.demo { border-collapse: collapse; font-size: 12px; margin-top: 6px; }
+.lamina table.demo th { color: var(--gris); font-weight: 500; text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--borde); }
+.lamina table.demo th:first-child, .lamina table.demo td:first-child { text-align: left; font-family: var(--sans); }
+.lamina table.demo td { padding: 6px 10px; border-bottom: 1px solid var(--borde); text-align: right; font-family: var(--mono); }
+.lamina table.demo i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; vertical-align: -1px; }
+.lamina .acciones { display: flex; gap: 8px; margin: 4px 0 14px; align-items: center; }
+.lamina .acciones .tenue { margin-left: 6px; }
+
+/* Gráficas SVG */
+.svg-eje { stroke: var(--gris-2); stroke-width: 1; }
+.svg-rejilla { stroke: rgba(110, 150, 230, .10); stroke-width: 1; }
+.svg-txt { fill: var(--gris); font-size: 11px; font-family: var(--sans); }
+.svg-txt.mono { font-family: var(--mono); }
+.svg-banda { fill: rgba(133, 146, 168, .10); }
+.svg-carril { fill: rgba(110, 150, 230, .05); }
+
+/* Panel derecho: pocas cifras grandes */
+.cifra-g { padding: 12px 0; border-bottom: 1px solid var(--borde); }
+.cifra-g b { display: block; font-size: 26px; font-weight: 300; font-family: var(--mono); color: var(--texto); }
+.cifra-g span { color: var(--gris); font-size: 12px; line-height: 1.4; }
+.cifra-g.clave b { color: var(--cian); }
+.panel .accion { margin-top: 14px; }
+.panel .respuesta { color: var(--texto); line-height: 1.55; font-size: 12.5px; }
+
+/* Selector de ejes, debajo de las pestañas de cámara */
+.marco { top: 62px; right: 14px; }
+
+/* Vista 5: selector de misión y estado en vivo */
+.selector { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.selector .boton { text-align: left; padding: 7px 10px; font-size: 12px; }
+.selector .codigo { font-family: var(--mono); font-size: 10px; letter-spacing: 1px; opacity: .75; margin-right: 4px; }
+.grupo-mision { margin-top: 14px; font-size: 10px; letter-spacing: 2px; color: var(--gris); font-weight: 600; }
+.ficha-mision { margin-top: 12px; padding: 8px 10px; border-left: 2px solid var(--cian); font-size: 12px; line-height: 1.45; }
+.ficha-mision p { margin: 4px 0 0; color: var(--texto); }
+.ahora { margin-top: 18px; padding-top: 10px; border-top: 1px solid var(--borde); }
+.ahora h4 { margin: 0 0 6px; font-size: 10px; letter-spacing: 2.5px; color: var(--gris); font-weight: 600; }
+.fila-ahora { display: flex; justify-content: space-between; font-size: 12px; color: var(--gris); padding: 3px 0; }
+.fila-ahora b { font-family: var(--mono); font-weight: 400; color: var(--texto); }

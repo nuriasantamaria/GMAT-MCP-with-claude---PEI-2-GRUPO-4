@@ -1,0 +1,575 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[spanish,es-noshorthands,es-tabla]{babel}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{fancyvrb}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+\usepackage{float}
+
+\graphicspath{{figuras/}}
+
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\setlength{\parskip}{0.4em}
+\setlength{\parindent}{0pt}
+\sloppy
+\setlist{nosep,leftmargin=1.4em}
+\fvset{fontsize=\small,frame=single,framesep=2mm}
+\definecolor{aviso}{HTML}{B54708}
+
+\title{Organización del proyecto GBS en GMAT (v3)\\[0.3em]
+\large PEI2 · Ampliación de Matemáticas · Grupo 4}
+\author{}
+\date{15 de diciembre de 2026}
+
+\begin{document}
+\maketitle
+\vspace{-2em}
+\tableofcontents
+
+%==============================================================================
+\section*{Sobre esta versión}
+
+Esta guía describe la organización del proyecto \textbf{tras la
+reestructuración aprobada} el 15 de diciembre de 2026. La v3 recoge el final de la
+migración (sección~\ref{sec:fases}): el servidor MCP y los estudios ya están sobre
+el paquete nuevo, el prototipo está en \code{integradores/prototipo_python/}, hay un RK4
+didáctico en la DLL, una carpeta \code{gui/} para la interfaz gráfica de
+GMAT y una medida real de serie frente a paralelo por procesos. La estructura
+antigua (\code{gmat_plugin/}, \code{gbs_python/}, \code{comparativa/}) se borra
+cuando pase la comprobación de equivalencia (fase 4).
+
+La misión del trabajo son las \textbf{órbitas de tipo Molniya} (muy excéntricas,
+inclinación crítica, propagaciones largas), donde el GBS puede lucirse: ver el
+fundamento teórico, sección 1.4.
+
+Cuatro decisiones fijan el diseño:
+\begin{itemize}
+  \item Sin repositorio git: antes de empezar se guarda una copia de
+        \code{trabajoAM2}, y antes de borrar ningún fichero se presenta la lista.
+  \item $\mu$ y $R$ de la Tierra entran en el script como datos, igual que $J_2$:
+        GMAT R2026a no deja leer \code{Earth.Mu} ni \code{Earth.EquatorialRadius}
+        desde una \code{Variable}.
+  \item Las cabeceras para compilar pasan a ser las de GMAT R2026a, la misma
+        versión que la instalación.
+  \item En RK89 y PD78 el tiempo dentro del modelo de fuerzas no se mide
+        (\code{t_campo_s=nd}).
+\end{itemize}
+
+%==============================================================================
+\section{Estructura de la carpeta}
+
+El proyecto mete un integrador Gragg-Bulirsch-Stoer (GBS) propio en GMAT como
+plugin de C++ (\code{libGBS.dll}). GMAT calcula la física y la DLL decide cómo
+avanzar cada paso. Python genera los scripts, lanza GMAT y lee lo que GMAT
+escribe.
+
+\begin{Verbatim}
+PEI2_GBS_grupo4/
+|-- .mcp.json                  arranca el servidor MCP de GMAT
+`-- trabajoAM2/
+    |-- LEEME.md               guia general
+    |-- configuracion.json     carpeta bin de GMAT, version, timeouts
+    |-- configuracion.local.json  (opcional, no se comparte) gmat_bin propio
+    |-- requirements.txt
+    |-- integradores/          el metodo y la comparacion de integradores
+    |   |-- prototipo_python/  GBS en Python, Kepler, version en paralelo
+    |   `-- estudios/          e1_kepler, e2_orden, e3_trabajo_precision,
+    |                          e7_historia_paso, e8_comparativa,
+    |                          comparativa_completa, serie_paralelo_*
+    |-- datos_orbitas/         la fisica de la Molniya
+    |   |-- estudios/          e4_inclinacion_critica, e5_lunisolar,
+    |   |                      e6_barrido_sj31
+    |   `-- aplicacion/        targeter y servicio sobre Madrid
+    |-- conexion_gmat/gbs_gmat/  paquete Python: la interfaz con GMAT
+    |   |-- rutas.py           unico sitio con la organizacion de carpetas
+    |   |-- configuracion.py, catalogo.py, generador.py, ejecutor.py
+    |   |-- lectura.py, metricas.py, graficas.py, estudio.py, comun.py
+    |   `-- plantillas/        nave, propagador, fuerzas/, misiones/ (.tpl)
+    |-- servidor_mcp/          servidor MCP sobre gbs_gmat
+    |-- plugin/                el GBS en C++ (libGBS.dll)
+    |   |-- CMakeLists.txt, compilar.bat, herramientas/generar_libs.py
+    |   |-- dependencias/      cabeceras GMAT R2026a + CSPICE (solo compilar)
+    |   |-- bin/libGBS.dll     la DLL compilada
+    |   `-- src/
+    |       |-- include/         GBSDefs.hpp
+    |       |-- instrumentacion/ ContadorEvaluaciones
+    |       |-- integradores/    GBS, BulirschStoerGMAT, BulirschStoerCorregido,
+    |       |   |                Contado.hpp (RK89 y PD78 contados)
+    |       |   `-- didacticos/  Euler, RK4
+    |       |-- factoria/        GBSFactory: registra los nombres en GMAT
+    |       `-- plugin/          funciones de entrada que GMAT busca en la DLL
+    |-- gui/                   scripts para la GUI de GMAT, abrir_gui.py
+    |                          e interfaz/ (la interfaz web 3D)
+    |-- docs/                  memoria, esta guia (LaTeX), figuras/,
+    |                          MAPA_CODIGO.md y CAMBIOS_*.md
+    |-- pruebas/               pytest sin GMAT + prueba_humo.py con GMAT
+    `-- resultados/            <estudio>/<caso>/, resumen.csv, figuras/
+\end{Verbatim}
+
+Las dependencias van en un solo sentido: \code{integradores/}, \code{datos_orbitas/}, MCP, GUI y pruebas
+$\rightarrow$ \code{conexion_gmat/gbs_gmat} $\rightarrow$ GMAT. \code{catalogo.py} y \code{lectura.py} no
+importan nada del paquete. \code{integradores/prototipo_python/} queda aparte: documenta el
+C++ y nunca alimenta los estudios.
+
+%==============================================================================
+\section{Dónde se ejecuta GMAT}
+
+GMAT \textbf{no está dentro de la carpeta}: está instalado aparte, y
+\code{configuracion.json} guarda la ruta de su carpeta \code{bin} y su versión
+(GMAT R2026a). Como la ruta cambia de un ordenador a otro, cada uno la pone en
+\code{configuracion.local.json} (solo la clave \code{gmat_bin}), que sustituye a la
+de \code{configuracion.json} y no se comparte. También la lee \code{compilar.bat}.
+\code{configuracion.cargar()} comprueba al arrancar que existen
+\code{GmatConsole.exe} y la DLL y que la versión coincide con la de las
+cabeceras.
+
+Todo pasa por \code{conexion_gmat/gbs_gmat/ejecutor.py}, que para cada caso:
+\begin{enumerate}
+  \item Crea la carpeta del caso y un \code{startup.txt} propio, copia del
+        \code{gmat_startup_file.txt} de GMAT con dos cambios: la línea
+        \code{PLUGIN = .../plugin/bin/libGBS} y \code{OUTPUT_PATH} apuntando a
+        la carpeta del caso.
+  \item Lanza \texttt{GmatConsole.exe -{}-run caso.script -{}-exit -s startup.txt -l gmat.log}, sin interfaz gráfica y con rutas cortas 8.3 (GMAT no
+        entiende bien las tildes).
+  \item Guarda la consola en \code{consola.txt} y clasifica el resultado:
+        \code{ok}, \code{fallo_interprete}, \code{fallo_ejecucion} o
+        \code{timeout}.
+\end{enumerate}
+La instalación de GMAT no se modifica. Como ningún fichero se comparte entre
+casos, se pueden lanzar varios a la vez (sección~\ref{sec:paralelo}).
+
+%==============================================================================
+\section{Dónde se guardan los datos}
+
+Cada estudio tiene su carpeta en \code{resultados/}, y cada caso la suya dentro:
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Fichero & Contenido \\
+\midrule
+\code{<caso>/caso.script} & script de GMAT generado \\
+\code{<caso>/caso.json} & configuración del caso; si no cambia, el caso no se repite \\
+\code{<caso>/startup.txt}, \code{gmat.log} & arranque y log de GMAT \\
+\code{<caso>/consola.txt} & consola, con las líneas \code{CONTADOR_INTEGRADOR} \\
+\code{<caso>/<ReportFile>.txt} & columnas pedidas en el script, con cabecera \\
+\code{<estudio>/resumen.csv} & una fila por caso \\
+\code{<estudio>/figuras/} & gráficas del estudio \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Todos los \code{ReportFile} llevan \code{WriteHeaders = true} y
+\code{Precision = 16}, y cada \code{Report} escribe en su propio fichero.
+\code{lectura.leer_reportfile()} devuelve las columnas por el nombre que les da
+GMAT (\code{Sat.EarthMJ2000Eq.AOP}) o por el de la \code{Variable}
+(\code{wdot_teo}).
+
+%==============================================================================
+\section{Lenguajes}
+
+\begin{itemize}
+  \item \textbf{C++}: el integrador dentro de GMAT y sus contadores.
+  \item \textbf{Python}: el paquete \code{gbs_gmat}, los estudios, las gráficas,
+        el MCP y el prototipo.
+  \item \textbf{Lenguaje de script de GMAT} (\code{.script}): la misión; vive en
+        las plantillas \code{.tpl} de \code{conexion_gmat/gbs_gmat/plantillas/}.
+  \item \textbf{Batch y CMake}: la compilación.
+  \item \textbf{\LaTeX}: la memoria teórica y esta guía, en \code{docs/}.
+\end{itemize}
+
+%==============================================================================
+\section{De dónde salen los datos}
+
+\textbf{Todos los resultados salen de GMAT.} Python no contiene ninguna fórmula
+de mecánica orbital: genera scripts, lanza GMAT, lee, tabula, resta columnas ya
+reportadas, toma finales y máximos, hace ajustes lineales y dibuja. Los únicos
+números físicos que escribe en un script son entradas: elementos iniciales,
+tolerancias, duraciones y las constantes
+\[
+  \mu = 398600.4415~\text{km}^3/\text{s}^2,\qquad
+  R = 6378.1363~\text{km},\qquad
+  J_2 = 1.0826269\times10^{-3}.
+\]
+$\mu$ y $R$ son los valores que usa el propio GMAT (comprobado de forma
+indirecta con \code{Sat.Earth.MM} y una nave en el ecuador).
+
+Las referencias analíticas se calculan dentro del script con \code{Variable}:
+\begin{itemize}
+  \item \textbf{Kepler (E1, E2).} GMAT no deja asignar la anomalía media, así
+        que el script calcula $M = M_0 + n t$ con $n = \sqrt{\mu/a^3}$, resuelve
+        $E - e\sin E = M$ con 30 iteraciones de Newton y asigna la anomalía
+        verdadera a una segunda nave, \code{SatKepler}. La anomalía media
+        resultante coincide con la pedida hasta $10^{-13}$\textdegree.
+  \item \textbf{Tasas de $J_2$ (E4).} Con los elementos iniciales que reporta
+        GMAT:
+        \[
+          \dot\Omega = -\tfrac32\, n J_2 \left(\tfrac{R}{p}\right)^2 \cos i,
+          \qquad
+          \dot\omega = \tfrac34\, n J_2 \left(\tfrac{R}{p}\right)^2 (4 - 5\sin^2 i),
+          \qquad p = a(1-e^2).
+        \]
+  \item \textbf{Ida y vuelta (E3).} El estado inicial se guarda en
+        \code{Variable}; al volver, el script corrige el desfase de la época de
+        parada con $\mathbf r + \mathbf v\,\Delta t$ y reporta
+        $\lVert\Delta\mathbf r\rVert$ y $\lVert\Delta\mathbf v\rVert$.
+\end{itemize}
+
+\paragraph{Reglas de GMAT R2026a que hay que respetar en las plantillas.}
+\begin{itemize}
+  \item No existe \code{pi}: se usan \code{DegToRad()} y \code{RadToDeg()}.
+  \item Una sentencia por línea.
+  \item Una condición de parada no acepta expresiones: el valor se calcula
+        antes en una \code{Variable}.
+  \item \code{{Sat.ElapsedSecs = X}} cuenta desde el inicio de cada
+        \code{Propagate}; el tiempo desde la época inicial se calcula con
+        \code{Sat.A1ModJulian}.
+  \item \code{mod()} no admite una llamada a función en sus argumentos: cada
+        operación va en su línea.
+\end{itemize}
+
+El dibujo sí es código propio, con matplotlib, en \code{conexion_gmat/gbs_gmat/graficas.py}.
+Las gráficas internas de GMAT (\code{OrbitView}, \code{XYPlot}) solo funcionan
+con la interfaz gráfica, y aquí se usa \code{GmatConsole}.
+
+%==============================================================================
+\section{Cómo se implementa el integrador}
+
+\paragraph{Reparto del trabajo.} GMAT calcula la física. El \code{ForceModel}
+(\code{physicalModel}) da las derivadas con \code{GetDerivatives()} y mide el
+error con \code{EstimateError()}. La DLL solo decide cómo avanzar el paso.
+
+\paragraph{Registro.} \code{GBSFactory.cpp} crea el integrador cuando el script
+pone \code{Prop.Type = GBS} (o \code{BulirschStoerGMAT},
+\code{BulirschStoerCorregido}, \code{RungeKutta89Contado},
+\code{PrinceDormand78Contado}, \code{Euler}, \code{RK4}). \code{Prop.Type} tiene que ir
+antes que el resto de campos del propagador.
+
+\paragraph{Las tres capas de \code{GBS.cpp}.}
+\begin{enumerate}
+  \item \code{Gragg(n, H)}: punto medio modificado con $n$ subpasos $h = H/n$.
+        Cada subpaso se evalúa en su instante correcto, $t + m h$:
+        \[
+          z_0 = U,\quad z_1 = z_0 + hF(z_0),\quad
+          z_{m+1} = z_{m-1} + 2hF(z_m),\quad
+          U(t+H) \approx \tfrac12\bigl(z_n + z_{n-1} + hF(z_n)\bigr).
+        \]
+  \item \code{RawStep()}: repite Gragg con $n = 2, 4, 6, \dots, 16$ y extrapola
+        a $h \to 0$ con la tabla de Aitken-Neville en $h^2$:
+        \[
+          T_{k,j} = T_{k,j-1} + \frac{T_{k,j-1} - T_{k-1,j-1}}{(n_k/n_{k-j})^2 - 1}.
+        \]
+        El error estimado es $T_{k,k} - T_{k,k-1}$, y lo mide GMAT con
+        \code{ErrorControl = RSSStep}. Si es menor que la tolerancia, se acepta
+        el paso y se elige el número de filas siguiente según su coste
+        (Hairer-Wanner simplificado).
+  \item \code{Step()}: reintenta hasta aceptar, respetando \code{MinStep},
+        \code{MaxStep} y \code{MaxStepAttempts}. \code{Step(dt)} llega
+        exactamente a la condición de parada.
+\end{enumerate}
+
+Dos campos de script opcionales sirven para el estudio de orden (E2):
+\code{FixedRow} (fila fija $k$; $-1$ la desactiva) y \code{FixedStep} (paso fijo
+\code{InitialStepSize}, sin control). Por defecto el comportamiento no cambia.
+
+Cada función tiene su equivalente con el mismo nombre en
+\code{integradores/prototipo_python/gbs.py}.
+
+\paragraph{Contadores.} Todos los integradores de la DLL escriben en la consola,
+al acabar cada \code{Propagate}, una línea con formato fijo:
+\begin{Verbatim}
+CONTADOR_INTEGRADOR tipo=GBS tramo=1 evals=8523 intentos=136 aceptados=130
+  rechazados=6 t_integrador_s=0.011030 t_campo_s=0.010297
+  evals_trabajo_paralelo=10863 evals_camino_critico=2310
+\end{Verbatim}
+(en la consola es una sola línea; los números son de ejemplo). Los dos últimos
+campos solo los da el GBS. \code{Contado<Base>} hereda de los RK89 y PD78 de GMAT
+y suma \code{stages} evaluaciones en cada \code{RawStep()}: el fuente de GMAT
+confirma que \code{RungeKutta::Step()} lo llama en cada intento, así que el
+recuento incluye los rechazos. En ellos \code{t_campo_s} vale \code{nd}, porque
+\code{GetDerivatives} se llama dentro del \code{RawStep()} de GMAT.
+
+%==============================================================================
+\section{Qué es el GBS}
+
+\textbf{Gragg-Bulirsch-Stoer} es un integrador de extrapolación:
+\begin{itemize}
+  \item El método de Gragg tiene un error con solo potencias pares de $h$.
+  \item Por eso, al repetir el paso con subpasos cada vez más finos y extrapolar
+        a $h \to 0$ (Richardson repetido), cada fila de la tabla gana 2 órdenes.
+  \item Permite pasos muy largos con mucha precisión.
+\end{itemize}
+
+En la comparativa antigua resulta el más rápido en dos cuerpos para errores de
+hasta unos $10^{-5}$~km. En el modelo completo parecía ir a la par con
+PrinceDormand78, pero esa comparativa mide el error con ida y vuelta, que
+\textbf{puede infravalorar el error real} de forma distinta según el integrador
+(fundamento teórico, nota de la sección 8.2): en una LEO de 550~km, PD78 sale unas
+10 veces mejor de lo que es y el GBS con pasos iguales, unas 100. El estudio E3
+compara con el error real. También se
+descubrió que el \code{BulirschStoer} de GMAT evalúa los subpasos en el instante
+equivocado ($t + (i-1)h$ en vez de $t + ih$). En el proyecto, su copia se llama
+\code{BulirschStoerGMAT}, y \code{BulirschStoerCorregido} es ese mismo integrador
+con esa línea arreglada.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\linewidth]{comparativa_error_coste.png}
+  \caption{Error de ida y vuelta frente a tiempo de cálculo (comparativa
+  antigua, anterior a la reestructuración). Ver la advertencia sobre la ida y
+  vuelta en el texto.}
+\end{figure}
+
+%==============================================================================
+\section{Cómo se define y se lanza un caso}
+
+Un caso no se escribe a mano: se declara con el catálogo y lo genera
+\code{generador.py}. Las órbitas viven en \code{catalogo.ORBITAS}:
+
+\begin{center}
+\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Nombre & SMA [km] & ECC & INC [\textdegree] & RAAN & AOP & TA \\
+\midrule
+LEO                 & 7000      & 0      & 51,6    & 0 & 0   & 0 \\
+Molniya             & 26\,561,76 & 0,74   & 63,4349 & 0 & 270 & 0 \\
+Molniya\_ecuatorial & 26\,561,76 & 0,74   & 63,4349 & 0 & 0   & 0 \\
+Molniya\_comparativa & 26\,600   & 0,74   & 63,4    & 0 & 0   & 0 \\
+SJ31                & 27\,322,64 & 0,6936 & 63,4    & 0 & 180 & 0 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Época 01 Jan 2000 12:00:00.000 UTC en EarthMJ2000Eq. \code{Molniya_comparativa}
+es la órbita de la batería actual y solo sirve para comprobar la equivalencia.
+
+Un estudio combina entradas del catálogo y llama al bucle común:
+\begin{Verbatim}
+from gbs_gmat import catalogo as cat, estudio
+
+casos = [cat.Caso(orbita=cat.ORBITAS["Molniya"].con(inc=i),
+                  fuerzas=cat.MODELOS["J2"],
+                  integrador=cat.INTEGRADORES["GBS"].con(accuracy=1e-11),
+                  mision=cat.MISIONES["por_vuelta"], dias=180)
+         for i in (61.0, 62.0, 63.4349, 65.0)]
+tabla = estudio.ejecutar_estudio("prueba", casos, reducir, paralelo=4)
+\end{Verbatim}
+
+Una interfaz gráfica para editar la órbita haría lo mismo: rellenar un
+\code{Caso} con lo que marquen los controles, llamar a
+\code{ejecutar_estudio()} y dibujar las columnas leídas. Una vista previa
+instantánea con \code{integradores/prototipo_python/} es posible, pero sus trayectorias no
+son resultados.
+
+%==============================================================================
+\section{Ejecución en paralelo}
+\label{sec:paralelo}
+
+Hay tres niveles de paralelismo, y con la nueva estructura funcionan dos, los dos
+medidos.
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lp{2.6cm}X@{}}
+\toprule
+Nivel & Estado & Detalle \\
+\midrule
+GBS en Python & \textbf{Sí} & \code{gbs_paralelo.py} calcula las filas a la vez
+  con \code{ProcessPoolExecutor}. \\
+Varios casos de GMAT a la vez & \textbf{Sí}, medido &
+  \code{ejecutar_estudio(..., paralelo=N)}: una carpeta por caso, un
+  \code{GmatConsole} por caso. \code{serie_paralelo_procesos.py} mide la
+  aceleración. \\
+GBS dentro de GMAT & \textbf{No} (solo se estima) & La DLL calcula las filas en
+  serie y cuenta cuánto se ganaría. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Varios casos de GMAT a la vez}
+Cada \code{GmatConsole.exe} es un proceso independiente con su propio modelo de
+fuerzas y su propio CSPICE. Con una carpeta por caso ya no comparten ningún
+fichero, así que \code{estudio.py} lanza hasta $N$ a la vez (tantos como núcleos
+tenga el ordenador; 4 en la máquina virtual de Windows del grupo).
+
+\code{ejecutar_estudio} guarda en \code{resultados/<estudio>/ejecucion_estudio.json}
+el tiempo de pared total del estudio, cuántos casos se lanzaron de verdad y con
+cuántos procesos. \code{integradores/estudios/serie_paralelo_procesos.py} lanza el mismo lote (8
+Molniya con distinto RAAN, modelo completo, 30 días) con 1, 2 y 4 procesos,
+repitiéndolo entero cada vez (\code{forzar=True}), y calcula la aceleración
+$S = T(1)/T(P)$ y la eficiencia $S/P$. Comprueba además que cada caso da
+exactamente lo mismo en serie y en paralelo.
+
+Esto acorta el tiempo total de un estudio, pero los procesos se reparten la CPU:
+\textbf{los estudios que miden tiempo usan \code{paralelo=1}}, y
+\code{resumen.csv} guarda con cuántos procesos se midió cada caso. Las
+evaluaciones de $F$ no dependen de eso y se comparan siempre.
+
+\subsection{Por qué el GBS se puede paralelizar}
+En un paso GBS cada fila $k$ es un Gragg independiente con $n_k = 2, 4, 6, \dots$
+subpasos, todos desde el mismo $U$ y con el mismo $H$. Ninguna fila necesita a
+las demás; solo la extrapolación, que es barata, las mezcla. Con un procesador
+por fila, el tiempo de un paso lo marca la fila más larga (camino crítico).
+
+\subsection{En Python: sí, de verdad}
+\code{integradores/prototipo_python/gbs_paralelo.py} lanza las filas $0,\dots,k_{opt}+1$ en
+procesos distintos y después extrapola en serie con la misma lógica que
+\code{gbs_step}. La trayectoria es \textbf{idéntica bit a bit} a la de la
+versión en serie. Enviar una fila a otro proceso cuesta del orden de 0,1~ms, así
+que solo compensa si $F$ es cara. \code{serie_paralelo.py} lo mide con un campo
+de coste artificial (\code{CampoCostoso}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\linewidth]{serie_paralelo.png}
+  \caption{GBS en serie frente a paralelo en Python (\code{serie_paralelo.py}).}
+\end{figure}
+
+\subsection{Dentro de GMAT: no, solo se estima}
+El GBS de la DLL calcula las filas en serie, pero cuenta las evaluaciones en
+serie, las del camino crítico y el tiempo dentro del modelo de fuerzas, y los
+escribe en su línea \code{CONTADOR_INTEGRADOR}.
+\code{integradores/estudios/serie_paralelo_gmat.py} los suma por caso. Medidas actuales (10
+días de ida y vuelta, tolerancias de $10^{-9}$ a $10^{-13}$):
+
+\begin{center}
+\small
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+Órbita & Modelo & Fracción en $F$ & Acel.\ ideal & Acel.\ Amdahl & Desperdicio \\
+\midrule
+LEO     & dos cuerpos & 91\,\%  & 3,70$\times$ & 2,96--3,04$\times$ & 27\,\% \\
+LEO     & completo    & 99\,\%  & 3,70--4,22$\times$ & 3,62--4,10$\times$ & 12--27\,\% \\
+Molniya & dos cuerpos & 90\,\%  & 3,23--3,85$\times$ & 2,66--3,00$\times$ & 22--45\,\% \\
+Molniya & completo    & 99\,\%  & 3,24--3,60$\times$ & 3,19--3,53$\times$ & 31--43\,\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Es una \textbf{cota superior}: no incluye el coste de repartir el trabajo entre
+hilos. El «desperdicio» son evaluaciones de filas que el paralelo calcula y que
+la serie no habría necesitado porque acepta antes.
+
+No se ha paralelizado de verdad porque el modelo de fuerzas de GMAT no se puede
+llamar desde varios hilos: CSPICE, que da las posiciones del Sol y la Luna, no es
+seguro con hilos, y hay un único \code{physicalModel} con un único vector de
+derivadas (\code{ddt}). Haría falta una copia del \code{ODEModel} por hilo y
+serializar las llamadas a CSPICE; se sale del alcance actual.
+
+%==============================================================================
+\section{Cómo ampliar}
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Para añadir & Se toca \\
+\midrule
+Una órbita & Una entrada en \code{ORBITAS} de \code{catalogo.py} \\
+Un modelo de fuerzas & Un fichero en \code{plantillas/fuerzas/} y su entrada en \code{MODELOS} \\
+Un integrador de GMAT con contador & Una línea \code{Contado<...>} y su registro en la
+  factoría; recompilar; entrada en \code{INTEGRADORES} \\
+Un integrador propio & Su clase en \code{plugin/src/integradores/}, registro en la
+  factoría y en \code{CMakeLists.txt}; recompilar; entrada en \code{INTEGRADORES} \\
+Un tipo de salida & Una plantilla en \code{plantillas/misiones/} y su entrada en
+  \code{MISIONES} \\
+Un estudio & Un fichero en \code{integradores/estudios/} (integrador) o \code{datos_orbitas/estudios/} (órbita) \\
+Una figura de la GUI de GMAT & Un \code{.script} en \code{gui/}; se abre con
+  \code{abrir_gui.py} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+%==============================================================================
+\section{Fases de la migración}
+\label{sec:fases}
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lX>{\raggedright\arraybackslash}p{3.6cm}@{}}
+\toprule
+Fase & Se da por terminada cuando & Estado \\
+\midrule
+0. Preparación & Hay copia de \code{trabajoAM2} y la trayectoria de referencia de
+  \code{prueba_gbs.script} & Hecha \\
+1. Limpieza y compilación & Compila con cabeceras R2026a desde otra ruta y genera
+  \code{plugin/bin/libGBS.dll} & Hecha (recompilar por el RK4) \\
+2. Instrumentación C++ & \code{prueba_gbs.script} da los mismos pasos y estado final;
+  los integradores imprimen \code{CONTADOR_INTEGRADOR} & Hecha; repetir
+  \code{probar_integradores.py} con el RK4 \\
+3. Paquete \code{gbs_gmat} & pytest pasa sin GMAT y \code{prueba_humo.py} con GMAT
+  & Hecha \\
+4. Equivalencia & \code{comparativa_completa.py} reproduce los pasos de
+  \code{resultados.csv} & Hecha (100 de 100 casos; ver abajo) \\
+5. Estudios & E1--E7, serie/paralelo y MCP sobre \code{gbs_gmat} & Código hecho y
+  probado sin GMAT; faltan los resultados \\
+6. Documentación & \code{LEEME.md} nuevo, guía y fundamento al día & Hecha \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{Resultado de la fase 4} (15 de diciembre, máquina virtual de Windows del
+grupo, 4 procesos). Los 100 casos terminan bien. En dos cuerpos, 48 de 50 dan
+exactamente los mismos pasos que la batería antigua. En el modelo completo, 28 de 50
+difieren en unos pocos pasos (como mucho un 2\,\%): la batería antigua se calculó en
+otro ordenador, y con fuerzas que usan $\sin$ y $\cos$ la última cifra puede cambiar
+de un procesador a otro, lo que basta para que un paso que estaba justo en el límite
+de la tolerancia se acepte en uno y se rechace en otro. En un mismo ordenador los
+resultados son reproducibles (comprobado repitiendo la prueba de humo). Por eso
+\textbf{todos los resultados del trabajo se calculan en un solo ordenador}. Los
+errores de ida y vuelta cambian entre $10^{-6}$ y $10^{-5}$~km cuando los pasos son
+iguales: es la resolución de la época (siguiente sección).
+
+%==============================================================================
+\section{Problemas conocidos}
+
+\begin{itemize}
+  \item \textcolor{aviso}{\textbf{El servidor MCP no conecta}} si Claude Code se
+        abre en \code{trabajoAM2}: \code{.mcp.json} usa la ruta relativa
+        \code{trabajoAM2/servidor_mcp/servidor_gmat.py}, que solo funciona abriendo
+        Claude Code en \code{PEI2_GBS_grupo4}.
+  \item \textcolor{aviso}{\textbf{Elementos osculadores frente a medios.}} El
+        catálogo da elementos osculadores en la época inicial, y las fórmulas de
+        $J_2$ usan medios. En una prueba de 3 días en la Molniya, el RAAN medido
+        bajó a $-0{,}1464$\,\textdegree/día frente a $-0{,}1477$ de la teoría,
+        y la longitud del apogeo derivó 1,42\textdegree{} por vuelta aunque en
+        dos cuerpos no deriva. Hay que tenerlo en cuenta en E4 y E6.
+  \item \textcolor{aviso}{\textbf{El MCP sigue con la definición antigua}} de una
+        herramienta después de cambiar \code{servidor_gmat.py} si se retoma la
+        conversación con \code{claude -c}: hay que abrir una conversación nueva.
+  \item \textcolor{aviso}{\textbf{La ida y vuelta puede infravalorar el error}}
+        cuando los pasos de ida y de vuelta coinciden (paso limitado por
+        \code{MaxStep}); ver el fundamento, sección 8.2. Por eso E3 usa Kepler o una
+        referencia.
+  \item \textcolor{aviso}{\textbf{La GUI de GMAT sin textura de la Tierra}} si
+        \code{GMAT.exe} no se lanza desde su carpeta \code{bin}: usar
+        \code{gui/abrir_gui.py}.
+  \item \textcolor{aviso}{\textbf{Resolución de la época.}} GMAT guarda la
+        época como días (unos 21\,545) en doble precisión: su último bit son unos
+        $0{,}3~\mu$s, que a 7,5~km/s son unos $2\cdot10^{-6}$~km. Errores de ida y
+        vuelta por debajo de unos $10^{-5}$~km no se pueden distinguir. E3 lleva la
+        referencia a la época exacta de cada caso con $\mathbf r + \mathbf v\,\Delta t$.
+  \item \textcolor{aviso}{\textbf{\code{BulirschStoerGMAT} a veces no coincide con
+        el corregido en dos cuerpos}}, cuando deberían ser idénticos. Visto dos
+        veces, las dos con 4 procesos a la vez (LEO a $10^{-13}$ en la fase 4;
+        Molniya a $10^{-11}$, solo en la vuelta, en la prueba de humo del ordenador
+        de un compañero). Repetido aislado tres veces, da siempre lo mismo que el
+        corregido. Causa sin aclarar; afecta solo a la copia del integrador de GMAT,
+        no al GBS. Los estudios que lo usan para comparar se ejecutan con un proceso.
+  \item Las misiones \code{por_vuelta} y \code{por_apogeo} terminan en el primer
+        perigeo (o apogeo) después de los días pedidos: pueden durar hasta una
+        vuelta más.
+  \item Los tiempos de la comparativa actual (\code{resultados.csv}) se midieron
+        en otra instalación y no se comparan con los nuevos; los pasos y los
+        errores, sí.
+\end{itemize}
+
+\end{document}
